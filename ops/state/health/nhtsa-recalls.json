@@ -1,28 +1,28 @@
 {
   "_doc": "per-collector health/dedupe state (W-002b source of truth; one collector per file)",
-  "generated": "2026-11-26T17:12:33Z",
+  "generated": "2026-11-30T19:37:44Z",
   "collectors": {
     "nhtsa-recalls": {
-      "last_success": "2026-11-26T17:12:33Z",
+      "last_success": "2026-11-30T19:37:44Z",
       "last_action": "stored",
-      "last_hash": "7d8949d94af4db0e2b39accc161afff8b57d183a53146601a99b43de548b1531",
+      "last_hash": "295f8ebc8566a73fe993484e56e21c77d82414b69d58b2f09a7cb0a2f3d63324",
       "rows": 248698,
       "rows_history": [
-        247061,
         247149,
         247176,
         247850,
         248196,
         248434,
         248586,
+        248698,
         248698
       ],
-      "rows_median": 248196,
+      "rows_median": 248434,
       "anomaly": false,
       "volume_band": "ok",
-      "raw_bytes": 15114767,
-      "stored_bytes": 15114767,
-      "key": "raw/nhtsa-recalls/2026/11/26/1712-7d8949d94af4.zip",
+      "raw_bytes": 15097244,
+      "stored_bytes": 15097244,
+      "key": "raw/nhtsa-recalls/2026/11/30/1937-295f8ebc8566.zip",
       "source_url": "https://static.nhtsa.gov/odi/ffdd/rcl/FLAT_RCL_POST_2010.zip",
       "drift_streak": 0,
       "paused": false
