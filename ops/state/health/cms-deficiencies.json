@@ -1,26 +1,27 @@
 {
   "_doc": "per-collector health/dedupe state (W-002b source of truth; one collector per file)",
-  "generated": "2026-10-29T10:52:22Z",
+  "generated": "2026-12-04T05:10:37Z",
   "collectors": {
     "cms-deficiencies": {
-      "last_success": "2026-10-29T10:52:22Z",
+      "last_success": "2026-12-04T05:10:37Z",
       "last_action": "stored",
-      "last_hash": "15185c61678f9bcc663076de666d5054a0ca34249c97206cf9e0e3f4ae922473",
-      "rows": 418682,
+      "last_hash": "3453fd86feb6dd016a177f68978c72ec43566ec60df6ce70ca4c7ad024785b35",
+      "rows": 418221,
       "rows_history": [
         418479,
         418344,
         419479,
         418947,
-        418682
+        418682,
+        418221
       ],
       "rows_median": 418682,
       "anomaly": false,
       "volume_band": "ok",
-      "raw_bytes": 165372053,
-      "stored_bytes": 4125379,
-      "key": "raw/cms-deficiencies/2026/10/29/1052-15185c61678f.csv.zst",
-      "source_url": "https://data.cms.gov/provider-data/sites/default/files/resources/327fc64eff7ccc64fd7d23c853bb1ade_1792181729/NH_HealthCitations_Oct2026.csv",
+      "raw_bytes": 165142354,
+      "stored_bytes": 4121134,
+      "key": "raw/cms-deficiencies/2026/12/04/0510-3453fd86feb6.csv.zst",
+      "source_url": "https://data.cms.gov/provider-data/sites/default/files/resources/605fbe37c48be0436ffe91deb5749b69_1795025712/NH_HealthCitations_Nov2026.csv",
       "drift_streak": 0,
       "paused": false
     }
