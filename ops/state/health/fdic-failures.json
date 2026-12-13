@@ -1,23 +1,24 @@
 {
   "_doc": "per-collector health/dedupe state (W-002b source of truth; one collector per file)",
-  "generated": "2026-11-28T17:11:15Z",
+  "generated": "2026-12-13T00:33:49Z",
   "collectors": {
     "fdic-failures": {
-      "last_success": "2026-11-28T17:11:15Z",
+      "last_success": "2026-12-13T00:33:49Z",
       "last_action": "stored",
-      "last_hash": "6cfdfcb8a62007565c1b0c1e73aacfcf3ee0cf4759a528d7ba4ff6a092f22bed",
-      "rows": 4117,
+      "last_hash": "affa4bf6accbeb0050f120d097ef3970b08dfa890a3e8184a19137ec9051f088",
+      "rows": 4120,
       "rows_history": [
         4115,
         4117,
-        4117
+        4117,
+        4120
       ],
       "rows_median": 4117,
       "anomaly": false,
       "volume_band": "ok",
-      "raw_bytes": 2433201,
-      "stored_bytes": 251299,
-      "key": "raw/fdic-failures/2026/11/28/1711-6cfdfcb8a620.json.zst",
+      "raw_bytes": 2434976,
+      "stored_bytes": 251480,
+      "key": "raw/fdic-failures/2026/12/13/0033-affa4bf6accb.json.zst",
       "source_url": "https://api.fdic.gov/banks/failures?limit=10000&format=json",
       "drift_streak": 0,
       "paused": false
