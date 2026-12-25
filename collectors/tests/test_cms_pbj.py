@@ -448,6 +448,96 @@ def test_an_interrupted_backfill_keeps_every_baseline_it_earned(tmp_path):
         assert len(hashes) == len(set(hashes)), f"duplicate vintage recorded in {p}"
 
 
+# ---------------------------------------------- the per-quarter catalog layout (since 2026-10-02)
+SERIES = [{"@type": "DatasetSeries", "title": cms_pbj.DATASET_TITLE,
+           "@id": f"https://data.cms.gov/data-api/v1/dataset/{cms_pbj.DATASET_ID}/data"}]
+
+
+def _entry(date, url=None, title=None, series=SERIES):
+    """One quarter as the live catalog of 2026-12-25 lists it: its own dataset, CSV plus API twin."""
+    title = title or f"{cms_pbj.DATASET_TITLE} : {date}"
+    dists = [_dist("https://data.cms.gov/x/api", title, "API")]
+    if url:
+        dists.append(_dist(url, title))
+    return {"title": title, "inSeries": series, "distribution": dists}
+
+
+def _per_quarter(*entries):
+    other = [{"@id": "https://data.cms.gov/data-api/v1/dataset/00000000-aaaa/data"}]
+    return json.dumps({"dataset": [
+        _entry("2026-04-01", "https://data.cms.gov/n/PBJ_dailynonnursestaffing_CY2026Q2.csv", series=other,
+               title="Payroll Based Journal Daily Non-Nurse Staffing : 2026-04-01"),
+        _entry("2026-04-01", "https://data.cms.gov/n/PBJ_employeedetail_CY2026Q2.csv", series=other,
+               title="Payroll Based Journal Employee Detail Nursing Home Staffing : 2026-04-01"),
+        *entries]}).encode()
+
+
+Q1 = _entry("2026-01-01", "https://data.cms.gov/a/PBJ_dailynursestaffing_CY2026Q1.csv")
+Q2 = _entry("2026-04-01", "https://data.cms.gov/b/PBJ_dailynursestaffing_CY2026Q2.csv")
+
+
+def test_per_quarter_catalog_entries_resolve_and_sibling_families_do_not():
+    """CMS split the one dataset entry into one per quarter between 2026-09-29 and 2026-10-02. The
+    exact-title lookup then found nothing and every run failed until this was handled."""
+    anomalies = []
+    opaque = _entry("2020-09-30", "https://data.cms.gov/e/2qky-49qq.csv")
+    rels = cms_pbj.resolve_releases(fetch=_fetcher(catalog=_per_quarter(opaque, Q1, Q2)), anomalies=anomalies)
+    assert [r["quarter"] for r in rels] == ["2026Q2", "2026Q1", "2020Q3"]
+    assert all("nonnurse" not in r["url"] and "employee" not in r["url"] for r in rels)
+    assert anomalies == []
+
+
+def test_only_sibling_families_left_still_raises():
+    try:
+        cms_pbj.resolve_releases(fetch=_fetcher(catalog=_per_quarter()))
+    except RuntimeError as e:
+        assert "not found" in str(e)
+    else:
+        raise AssertionError("another PBJ family must never stand in for nurse staffing")
+
+
+def test_an_entry_that_is_only_half_identified_alarms_and_is_not_used():
+    renamed = _entry("", "https://data.cms.gov/b/PBJ_dailynursestaffing_CY2026Q2.csv",
+                     title="PBJ Daily Nurse Staffing Q2 2026")
+    unlinked = _entry("2026-04-01", "https://data.cms.gov/b/PBJ_dailynursestaffing_CY2026Q2.csv", series=[])
+    for bad, flags in ((renamed, (False, True)), (unlinked, (True, False))):
+        anomalies = []
+        rels = cms_pbj.resolve_releases(fetch=_fetcher(catalog=_per_quarter(Q1, bad)), anomalies=anomalies)
+        assert [r["quarter"] for r in rels] == ["2026Q1"]
+        assert [(a["kind"], a["title_matches"], a["series_matches"]) for a in anomalies] == [("series-mismatch", *flags)]
+
+
+def test_a_new_quarter_without_its_csv_alarms():
+    """Otherwise the previous quarter reads as current and the run is green on old data."""
+    anomalies = []
+    cms_pbj.resolve_releases(fetch=_fetcher(catalog=_per_quarter(Q1, _entry("2026-04-01"))), anomalies=anomalies)
+    assert [a["kind"] for a in anomalies] == ["quarter-without-csv"]
+
+
+def test_an_entry_whose_file_is_another_quarter_is_not_filed():
+    wrong = {**Q2, "distribution": Q1["distribution"]}      # titled Q2, file and file title say Q1
+    anomalies = []
+    rels = cms_pbj.resolve_releases(fetch=_fetcher(catalog=_per_quarter(wrong, _entry(
+        "2025-10-01", "https://data.cms.gov/c/PBJ_dailynursestaffing_CY2025Q4.csv"))), anomalies=anomalies)
+    assert [r["quarter"] for r in rels] == ["2025Q4"]
+    assert [(a["kind"], a["from_entry"]) for a in anomalies] == [("quarter-disagreement", "2026Q2")]
+
+
+def test_two_entries_for_one_quarter_stay_ambiguous():
+    twin = _entry("2026-06-30", "https://data.cms.gov/z/PBJ_dailynursestaffing_CY2026Q2.csv")
+    anomalies = []
+    cms_pbj.resolve_releases(fetch=_fetcher(catalog=_per_quarter(Q2, twin)), anomalies=anomalies)
+    assert [a["kind"] for a in anomalies] == ["duplicate-quarter"]
+
+
+def test_the_next_quarter_is_stored_from_the_per_quarter_layout(tmp_path):
+    url = Q2["distribution"][1]["downloadURL"]
+    res = cms_pbj.run_fleet(LocalFSBackend(str(tmp_path / "arch")), health_path=str(tmp_path / "h.json"),
+                            fetch=_fetcher(catalog=_per_quarter(Q1, Q2), payloads={url: _csv(rows=250_000, quarter="2026Q2")}),
+                            pause_s=0, check_head=False)
+    assert res["stored"] == 1 and res["ambiguous"] == [] and res["results"][0]["quarter"] == "2026Q2"
+
+
 def _run_plain():
     import pathlib
     import tempfile

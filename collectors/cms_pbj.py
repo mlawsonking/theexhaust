@@ -9,6 +9,8 @@ Source, re-verified live 2026-07-29 (standing order — research §5 last checke
   catalog   https://data.cms.gov/data.json  (DCAT; the MAIN CMS catalog, *not* /provider-data/,
             which carries only staffing ratings — the raw PBJ files are not published there)
   dataset   "Payroll Based Journal Daily Nurse Staffing", id 7e0d53ba-8f02-4c66-98a5-14a1c997c50d
+            Until 2026-09-29 one catalog entry listed every quarter. Since 2026-10-02 each quarter is
+            its own entry, "<title> : YYYY-MM-DD", whose `inSeries` names that id (38 on 2026-12-25).
   cadence   accrualPeriodicity R/P3M (quarterly); temporal 2017-01-01/2026-03-31
   inventory 37 CSV releases, 2017Q1 .. 2026Q1, one file per quarter, all still downloadable
   latest    PBJ_dailynursestaffing_CY2026Q1.csv, 234,273,667 bytes, 33 columns, daily rows per CCN
@@ -45,7 +47,7 @@ from .framework import (DEFAULT_UA, POLITE_PAUSE_S, Collector, CsvSchema, LocalF
 NAME = "cms-pbj"
 CATALOG_URL = "https://data.cms.gov/data.json"
 DATASET_TITLE = "Payroll Based Journal Daily Nurse Staffing"
-DATASET_ID = "7e0d53ba-8f02-4c66-98a5-14a1c997c50d"   # cross-check only; the title is the selector
+DATASET_ID = "7e0d53ba-8f02-4c66-98a5-14a1c997c50d"   # the CMS series id; must agree with the title
 
 # Required columns keyed on the real CSV header (verified 2026-07-29). PROVNUM is the CCN the
 # retrocast joins on; the Hrs_* triplets split each role into total/employee/contractor.
@@ -98,6 +100,41 @@ def _quarter_sort_key(q: str):
     return (int(y), int(n))
 
 
+def _in_series(ds: dict) -> bool:
+    series = ds.get("inSeries") or []
+    return any(f"/{DATASET_ID}/" in f"{s.get('@id') or s.get('identifier') or ''}/"
+               for s in (series if isinstance(series, list) else [series]) if isinstance(s, dict))
+
+
+def _release_entries(datasets, anomalies) -> list:
+    """The catalog entries that carry PBJ nurse-staffing releases, in either layout CMS has used:
+    one entry titled exactly DATASET_TITLE, or one entry per quarter.
+
+    A per-quarter entry must satisfy BOTH its title and its `inSeries` id. The sibling families
+    ("... Daily Non-Nurse Staffing", "... Employee Detail ...") satisfy neither. An entry that
+    satisfies only one is a release we can no longer identify, so it is reported, never guessed at
+    and never dropped quietly: a new quarter missed that way would leave the job green on old data."""
+    dated = re.compile(re.escape(DATASET_TITLE) + r" : \d{4}-\d{2}-\d{2}")
+    entries = []
+    for d in datasets:
+        if not isinstance(d, dict):
+            continue
+        title = (d.get("title") or "").strip()
+        if title == DATASET_TITLE:
+            entries.append(d)
+            continue
+        titled, in_series = bool(dated.fullmatch(title)), _in_series(d)
+        if titled and in_series:
+            entries.append(d)
+            if not any(x.get("downloadURL") and (x.get("format") or "").upper() == "CSV"
+                       for x in d.get("distribution") or []):
+                anomalies.append({"kind": "quarter-without-csv", "title": title})
+        elif titled or in_series:
+            anomalies.append({"kind": "series-mismatch", "title": title,
+                              "title_matches": titled, "series_matches": in_series})
+    return entries
+
+
 def resolve_releases(fetch=http_get, anomalies=None) -> list:
     """-> [{quarter, url, title}], NEWEST FIRST, from the CMS DCAT catalog.
 
@@ -116,25 +153,26 @@ def resolve_releases(fetch=http_get, anomalies=None) -> list:
     _s, _h, body = fetch(CATALOG_URL, timeout=240)
     catalog = json.loads(body)
     datasets = catalog.get("dataset", catalog) if isinstance(catalog, dict) else catalog
-    ds = next((d for d in datasets if isinstance(d, dict) and d.get("title") == DATASET_TITLE), None)
-    if ds is None:
+    entries = _release_entries(datasets, anomalies)
+    if not entries:
         raise RuntimeError(f"dataset {DATASET_TITLE!r} not found in {CATALOG_URL} "
                            f"(source moved or retired — STOP and file a gate, do not substitute)")
     out, seen = [], {}
-    for dist in ds.get("distribution") or []:
+    for ds, dist in ((d, x) for d in entries for x in d.get("distribution") or []):
         url = dist.get("downloadURL")
         if not url or (dist.get("format") or "").upper() != "CSV":
             continue                        # the API twin of each release is not an archivable file
         title = dist.get("title") or ""
         q_url, q_title = _quarter_from_url(url), _quarter_from_title(title)
-        if q_url and q_title and q_url != q_title:
-            # Two independent readings of one release's identity disagreeing means we do not know
+        q_entry = _quarter_from_title(ds.get("title") or "")      # None in the one-entry layout
+        if len({q_url, q_title, q_entry} - {None}) > 1:
+            # Independent readings of one release's identity disagreeing means we do not know
             # which quarter these bytes are. Filing them under either could overwrite a real
             # quarter's vintage — verified 2026-07-29 to happen for no live release.
             anomalies.append({"kind": "quarter-disagreement", "url": url, "title": title,
-                              "from_url": q_url, "from_title": q_title})
+                              "from_url": q_url, "from_title": q_title, "from_entry": q_entry})
             continue
-        quarter = q_url or q_title
+        quarter = q_url or q_title or q_entry
         if not quarter:
             continue                        # unidentifiable release: skip rather than mis-file it
         if quarter in seen:                 # two files claiming one quarter is ambiguity, not data
