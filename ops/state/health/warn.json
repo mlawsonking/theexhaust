@@ -30,15 +30,15 @@
           "paused": true
         },
         "NY": {
-          "last_success": "2026-12-25T11:43:29Z",
+          "last_success": "2026-12-25T21:27:05Z",
           "last_action": "stored",
-          "last_hash": "ec284ce38916d9433a94bbb8848fdb6dd870ef9b5bdf1c1cfcbc73695f6577a4",
+          "last_hash": "2851e1c3776086deee1a0b69b2cc6eb0a9637f64a180e6ac77ced33677cebb9e",
           "source_url": "https://dol.ny.gov/warn-notices",
           "parsed_rows": 69,
           "parse_ok": true,
           "raw_bytes": 52471,
-          "stored_bytes": 10858,
-          "key": "raw/warn/NY/2026/12/25/1143-ec284ce38916.html.zst",
+          "stored_bytes": 10852,
+          "key": "raw/warn/NY/2026/12/25/2127-2851e1c37760.html.zst",
           "volume_band": "ok",
           "fail_streak": 0,
           "rows_history": [
@@ -54,7 +54,7 @@
           "rows_median": 69
         },
         "TX": {
-          "last_success": "2026-12-25T11:43:31Z",
+          "last_success": "2026-12-25T21:27:07Z",
           "last_action": "unchanged",
           "last_hash": "0c670a07591a5ceadbb6edfce053c6e19b55ed96c3e4c156af87b142410f5873",
           "source_url": "https://data.texas.gov/resource/8w53-c4f6.csv?$limit=50000",
@@ -71,15 +71,15 @@
           "rows_median": 2422
         },
         "WA": {
-          "last_success": "2026-12-25T11:43:34Z",
+          "last_success": "2026-12-25T21:27:10Z",
           "last_action": "stored",
-          "last_hash": "5055e5d2208cccbd5ff207a2b0f8b98dc0e4a94a5d1c3c44545456042f2ed026",
+          "last_hash": "f240b22346c33b9f4215c82b54acacb1f626da4eca1b606a651e974895d709de",
           "source_url": "https://fortress.wa.gov/esd/file/WARN",
           "parsed_rows": 17,
           "parse_ok": true,
           "raw_bytes": 28452,
-          "stored_bytes": 8904,
-          "key": "raw/warn/WA/2026/12/25/1143-5055e5d2208c.html.zst",
+          "stored_bytes": 8900,
+          "key": "raw/warn/WA/2026/12/25/2127-f240b22346c3.html.zst",
           "volume_band": "ok",
           "fail_streak": 0,
           "rows_history": [
@@ -95,7 +95,7 @@
           "rows_median": 17
         },
         "IL": {
-          "last_success": "2026-12-25T11:43:35Z",
+          "last_success": "2026-12-25T21:27:11Z",
           "last_action": "unchanged",
           "last_hash": "bc3a9777364c6a29d460f017b0a61411ea949e5c7ac302979eaf4902c0e061a2",
           "source_url": "https://www.illinoisworknet.com/DownloadPrint/October2026MonthlyWARNReport.xlsx",
@@ -113,7 +113,7 @@
           "rows_median": 651
         },
         "NJ": {
-          "last_success": "2026-12-25T11:43:38Z",
+          "last_success": "2026-12-25T21:27:14Z",
           "last_action": "unchanged",
           "last_hash": "655065f97c7814fd38705f499257ca8c35e18d831e9b4b9bb0b9ab9a420da8a5",
           "source_url": "https://www.nj.gov/labor/assets/PDFs/WARN/WARN_Notice_Archive.xlsx",
@@ -137,7 +137,7 @@
           "rows_median": 241
         },
         "PA": {
-          "last_success": "2026-12-25T11:43:40Z",
+          "last_success": "2026-12-25T21:27:15Z",
           "last_action": "unchanged",
           "last_hash": "47737580c2296530737df0ab18a8e8b1065a3d930125605637e2d4ff019433cf",
           "source_url": "https://www.pa.gov/agencies/dli/programs-services/workforce-development-home/warn-requirements/warn-notices.html",
@@ -161,7 +161,7 @@
           "rows_median": 0
         },
         "FL": {
-          "last_success": "2026-12-25T11:43:57Z",
+          "last_success": "2026-12-25T21:27:31Z",
           "last_action": "unchanged",
           "last_hash": "b47b6ae70f2070761191a5468a2b12e8189010cff8bdbe0d8a04ac6965d20fea",
           "source_url": "https://reactwarn.floridajobs.org/WarnList/Records?year=2026",
@@ -187,22 +187,22 @@
           "last_status": 502
         },
         "MD": {
-          "last_success": "2026-12-25T11:43:59Z",
+          "last_success": "2026-12-25T21:27:33Z",
           "last_action": "stored",
-          "last_hash": "75060ade3626ab902d9cc0bf309f39a5b955a040532460fd60b646b5c7ab2d9a",
+          "last_hash": "4e488024d1ace5014913999c35ca7b7b3797e12aa19872647b5709a2c8aa9834",
           "source_url": "https://www.dllr.state.md.us/employment/warn.shtml",
           "parsed_rows": 129,
           "parse_ok": true,
           "raw_bytes": 79858,
-          "stored_bytes": 18175,
-          "key": "raw/warn/MD/2026/12/25/1143-75060ade3626.html.zst",
+          "stored_bytes": 18168,
+          "key": "raw/warn/MD/2026/12/25/2127-4e488024d1ac.html.zst",
           "volume_band": "ok",
           "fail_streak": 0,
           "rows_history": [
             128,
             128,
             128,
-            128,
+            129,
             129,
             129,
             129,
@@ -213,15 +213,15 @@
           "last_status": 403
         },
         "WI": {
-          "last_success": "2026-12-25T11:44:01Z",
+          "last_success": "2026-12-25T21:27:36Z",
           "last_action": "stored",
-          "last_hash": "f6556759b791c7fc0938b5edacf86c8221731ac1a0a1d92f8ed149114c9bb71a",
+          "last_hash": "f33816c3e057746d3ae8a6dd3e5890d28d1ecf76a00421395bb8b82200601def",
           "source_url": "https://dwd.wisconsin.gov/dislocatedworker/warn/",
           "parsed_rows": 90,
           "parse_ok": true,
           "raw_bytes": 80133,
-          "stored_bytes": 14421,
-          "key": "raw/warn/WI/2026/12/25/1143-f6556759b791.html.zst",
+          "stored_bytes": 14425,
+          "key": "raw/warn/WI/2026/12/25/2127-f33816c3e057.html.zst",
           "volume_band": "ok",
           "fail_streak": 0,
           "rows_history": [
@@ -239,9 +239,9 @@
           "last_status": 404
         }
       },
-      "last_success": "2026-12-25T11:44:01Z",
+      "last_success": "2026-12-25T21:27:36Z",
       "last_action": "stored",
-      "git_ref": "4b882a40341a",
+      "git_ref": "d3c0ab753c75",
       "state_count": 10,
       "quarantined": 0,
       "paused_states": [
@@ -252,5 +252,5 @@
       "needs_gate": "warn-fetch-3x-CA"
     }
   },
-  "generated": "2026-12-25T11:44:01Z"
+  "generated": "2026-12-25T21:27:36Z"
 }
