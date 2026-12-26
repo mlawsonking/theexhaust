@@ -1,19 +1,19 @@
 {
   "_doc": "per-collector health/dedupe state (W-002b source of truth; one collector per file)",
-  "generated": "2026-12-25T21:55:46Z",
+  "generated": "2026-12-26T07:12:43Z",
   "collectors": {
     "ats-boards": {
       "boards": {
         "greenhouse/stripe": {
-          "last_success": "2026-12-25T21:55:43Z",
+          "last_success": "2026-12-26T07:12:41Z",
           "last_action": "stored",
-          "last_hash": "95ac55902044b0327876857f819e940c91a9de14cb731792ff04328537e0aa49",
+          "last_hash": "5b0e32a0c612b4ccc27cc48777a157640615dcdba5cf3af889c864d90476ae24",
           "postings": 721,
           "source_url": "https://boards-api.greenhouse.io/v1/boards/stripe/jobs",
           "fail_streak": 0
         },
         "lever/leverdemo": {
-          "last_success": "2026-12-25T21:55:44Z",
+          "last_success": "2026-12-26T07:12:42Z",
           "last_action": "unchanged",
           "last_hash": "7f214eec723a2fe8ada51da679d2dd35b6028c13b6057ef64e2ce9c53310c7b3",
           "postings": 10,
@@ -21,7 +21,7 @@
           "fail_streak": 0
         },
         "ashby/Ramp": {
-          "last_success": "2026-12-25T21:55:46Z",
+          "last_success": "2026-12-26T07:12:43Z",
           "last_action": "unchanged",
           "last_hash": "3230b7226cee42934597e85a1d11ed7b3c3c78f435f67a540b878df854d0e3a1",
           "postings": 178,
@@ -29,9 +29,9 @@
           "fail_streak": 0
         }
       },
-      "last_success": "2026-12-25T21:55:46Z",
+      "last_success": "2026-12-26T07:12:43Z",
       "last_action": "stored",
-      "git_ref": "04486fcde41d",
+      "git_ref": "b5a07abbf1c4",
       "board_count": 3,
       "quarantined": 0,
       "paused_boards": []
