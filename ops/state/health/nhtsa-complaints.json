@@ -1,28 +1,28 @@
 {
   "_doc": "per-collector health/dedupe state (W-002b source of truth; one collector per file)",
-  "generated": "2026-12-23T15:10:20Z",
+  "generated": "2026-12-30T15:32:28Z",
   "collectors": {
     "nhtsa-complaints": {
-      "last_success": "2026-12-23T15:10:20Z",
+      "last_success": "2026-12-30T15:32:28Z",
       "last_action": "stored",
-      "last_hash": "95e622c145a4a7709bcef38234898e580b927dd6662ad9a4b7eb16acca2ba258",
-      "rows": 2281520,
+      "last_hash": "acbb0a7bc5e70cf0fb92167419f98de34f5fad4a23394f813257d0eff10ac149",
+      "rows": 2283694,
       "rows_history": [
-        2263002,
         2265416,
         2267990,
         2270295,
         2272306,
         2275517,
         2278658,
-        2281520
+        2281520,
+        2283694
       ],
-      "rows_median": 2272306,
+      "rows_median": 2275517,
       "anomaly": false,
       "volume_band": "ok",
-      "raw_bytes": 380181002,
-      "stored_bytes": 380181002,
-      "key": "raw/nhtsa-complaints/2026/12/23/1509-95e622c145a4.zip",
+      "raw_bytes": 380703439,
+      "stored_bytes": 380703439,
+      "key": "raw/nhtsa-complaints/2026/12/30/1531-acbb0a7bc5e7.zip",
       "source_url": "https://static.nhtsa.gov/odi/ffdd/cmpl/FLAT_CMPL.zip",
       "drift_streak": 0,
       "paused": false
