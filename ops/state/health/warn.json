@@ -30,15 +30,15 @@
           "paused": true
         },
         "NY": {
-          "last_success": "2026-12-29T22:19:19Z",
+          "last_success": "2026-12-30T12:08:12Z",
           "last_action": "stored",
-          "last_hash": "0aefee77d208dd7514a98043c4c822cd5fd86bef98a7e4f4f30cc954554e7bf3",
+          "last_hash": "614aa83576ea62006bfd5c9c6e4806c8cc030f169e2e10f0e5f41949ecd40b3e",
           "source_url": "https://dol.ny.gov/warn-notices",
           "parsed_rows": 69,
           "parse_ok": true,
           "raw_bytes": 52471,
-          "stored_bytes": 10860,
-          "key": "raw/warn/NY/2026/12/29/2219-0aefee77d208.html.zst",
+          "stored_bytes": 10853,
+          "key": "raw/warn/NY/2026/12/30/1208-614aa83576ea.html.zst",
           "volume_band": "ok",
           "fail_streak": 0,
           "rows_history": [
@@ -54,7 +54,7 @@
           "rows_median": 69
         },
         "TX": {
-          "last_success": "2026-12-29T22:19:22Z",
+          "last_success": "2026-12-30T12:08:14Z",
           "last_action": "unchanged",
           "last_hash": "0c670a07591a5ceadbb6edfce053c6e19b55ed96c3e4c156af87b142410f5873",
           "source_url": "https://data.texas.gov/resource/8w53-c4f6.csv?$limit=50000",
@@ -71,15 +71,15 @@
           "rows_median": 2422
         },
         "WA": {
-          "last_success": "2026-12-29T22:19:24Z",
+          "last_success": "2026-12-30T12:08:16Z",
           "last_action": "stored",
-          "last_hash": "583afd62688db4a0cdaa430c93558a6cf2109a876a3a127bf357ac749f37a07a",
+          "last_hash": "9a440e0580ce5d512027bfbddc99a34aaf9f5a191cf7d0f3d738d0142fdf36dd",
           "source_url": "https://fortress.wa.gov/esd/file/WARN",
           "parsed_rows": 17,
           "parse_ok": true,
           "raw_bytes": 28452,
-          "stored_bytes": 8904,
-          "key": "raw/warn/WA/2026/12/29/2219-583afd62688d.html.zst",
+          "stored_bytes": 8900,
+          "key": "raw/warn/WA/2026/12/30/1208-9a440e0580ce.html.zst",
           "volume_band": "ok",
           "fail_streak": 0,
           "rows_history": [
@@ -95,7 +95,7 @@
           "rows_median": 17
         },
         "IL": {
-          "last_success": "2026-12-29T22:19:26Z",
+          "last_success": "2026-12-30T12:08:18Z",
           "last_action": "unchanged",
           "last_hash": "bc3a9777364c6a29d460f017b0a61411ea949e5c7ac302979eaf4902c0e061a2",
           "source_url": "https://www.illinoisworknet.com/DownloadPrint/October2026MonthlyWARNReport.xlsx",
@@ -113,7 +113,7 @@
           "rows_median": 651
         },
         "NJ": {
-          "last_success": "2026-12-29T22:19:28Z",
+          "last_success": "2026-12-30T12:08:19Z",
           "last_action": "unchanged",
           "last_hash": "655065f97c7814fd38705f499257ca8c35e18d831e9b4b9bb0b9ab9a420da8a5",
           "source_url": "https://www.nj.gov/labor/assets/PDFs/WARN/WARN_Notice_Archive.xlsx",
@@ -137,7 +137,7 @@
           "rows_median": 241
         },
         "PA": {
-          "last_success": "2026-12-29T22:19:30Z",
+          "last_success": "2026-12-30T12:08:21Z",
           "last_action": "unchanged",
           "last_hash": "47737580c2296530737df0ab18a8e8b1065a3d930125605637e2d4ff019433cf",
           "source_url": "https://www.pa.gov/agencies/dli/programs-services/workforce-development-home/warn-requirements/warn-notices.html",
@@ -161,7 +161,7 @@
           "rows_median": 0
         },
         "FL": {
-          "last_success": "2026-12-29T22:19:45Z",
+          "last_success": "2026-12-30T12:08:37Z",
           "last_action": "unchanged",
           "last_hash": "b47b6ae70f2070761191a5468a2b12e8189010cff8bdbe0d8a04ac6965d20fea",
           "source_url": "https://reactwarn.floridajobs.org/WarnList/Records?year=2026",
@@ -187,15 +187,15 @@
           "last_status": 502
         },
         "MD": {
-          "last_success": "2026-12-29T22:19:47Z",
+          "last_success": "2026-12-30T12:08:39Z",
           "last_action": "stored",
-          "last_hash": "6414cf605f645bb2297fda0eff927291a1a94b002499dc55ec896fcace26d0be",
+          "last_hash": "6061ef4f51446f94823d1c8d1c543563d048ae0eb423e67826a1d4bdc931a828",
           "source_url": "https://www.dllr.state.md.us/employment/warn.shtml",
           "parsed_rows": 129,
           "parse_ok": true,
           "raw_bytes": 79858,
-          "stored_bytes": 18173,
-          "key": "raw/warn/MD/2026/12/29/2219-6414cf605f64.html.zst",
+          "stored_bytes": 18184,
+          "key": "raw/warn/MD/2026/12/30/1208-6061ef4f5144.html.zst",
           "volume_band": "ok",
           "fail_streak": 0,
           "rows_history": [
@@ -213,15 +213,15 @@
           "last_status": 403
         },
         "WI": {
-          "last_success": "2026-12-29T22:19:49Z",
+          "last_success": "2026-12-30T12:08:40Z",
           "last_action": "stored",
-          "last_hash": "5d26508b34e4d9cf4b8d3b46f32f35a703452cd84e39bf2f9beea86fb49ca8f3",
+          "last_hash": "08fcbfd5032df33f353f95e889e7db06deabee92d2cc3319fa495bc3a52deb41",
           "source_url": "https://dwd.wisconsin.gov/dislocatedworker/warn/",
           "parsed_rows": 90,
           "parse_ok": true,
           "raw_bytes": 80133,
-          "stored_bytes": 14422,
-          "key": "raw/warn/WI/2026/12/29/2219-5d26508b34e4.html.zst",
+          "stored_bytes": 14424,
+          "key": "raw/warn/WI/2026/12/30/1208-08fcbfd5032d.html.zst",
           "volume_band": "ok",
           "fail_streak": 0,
           "rows_history": [
@@ -239,9 +239,9 @@
           "last_status": 404
         }
       },
-      "last_success": "2026-12-29T22:19:49Z",
+      "last_success": "2026-12-30T12:08:40Z",
       "last_action": "stored",
-      "git_ref": "283d04d23277",
+      "git_ref": "344d1ce67cb9",
       "state_count": 10,
       "quarantined": 0,
       "paused_states": [
@@ -252,5 +252,5 @@
       "needs_gate": "warn-fetch-3x-CA"
     }
   },
-  "generated": "2026-12-29T22:19:49Z"
+  "generated": "2026-12-30T12:08:40Z"
 }
