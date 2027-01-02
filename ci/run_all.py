@@ -32,6 +32,7 @@ STEPS = [
     ("record site",           ["-m", "sitegen.tests.test_record"]),
     ("catalogue",             ["-m", "catalogue.test_index"]),
     ("deposit",               ["-m", "deposit.test_deposit"]),
+    ("warn changes study",    ["-m", "studies.warn_changes.test_study"]),
     ("engines",               ["-m", "engines.tests.test_engines"]),
     ("resolver",              ["-m", "resolver.tests.test_resolver"]),
 ]
