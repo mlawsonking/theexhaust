@@ -44,6 +44,13 @@ and nothing in this study will say so.
 | Wisconsin | 300 | 2026-07-28 | 2026-12-31 | **Copies before 2026-11-11 hold no notices**: the page loaded them by script. Only later copies can be used. |
 | Pennsylvania | 44 | 2026-07-28 | 2026-12-23 | Notices sit in page blocks, not a table. |
 
+**How the California copies were collected.** An automated program collected all 37, before we had read
+the state's [conditions of use](https://edd.ca.gov/en/about_edd/conditions_of_use/). Those conditions let
+people copy most information, but do not allow automated tools to collect it without permission. We had
+only checked the site's robots.txt file, which did not rule it out. We did not have permission. We read
+the conditions on 2027-01-01 and have switched automated collection of this file off. The 37 copies are
+used in this study. This was settled before any counting.
+
 **Left out.** Florida and Washington: we stored only the first page of their lists. New York: its
 page is a retired table. Texas and Illinois: 2 and 3 stored copies. No claim will be made about them.
 
@@ -199,6 +206,8 @@ the reader and no later change to these rules can reverse a stop.
   completion, unclear and unresolved.
 - Notices already listed in the first copy are shown apart from those that first appeared later,
   because we cannot know what happened to the first group before we started.
+- California's totals are reported in the same way as any other state's. The write-up repeats the
+  statement in section 3 on how its copies were collected.
 - No national figure, no rate for a state we did not cover, and no ranking of states. The states
   publish in different ways and were watched for different lengths of time.
 - No statement about why a notice changed, or that anyone did anything wrong.
