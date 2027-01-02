@@ -7,8 +7,11 @@ from __future__ import annotations
 import io
 import json
 import os
+import subprocess
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+import zstandard as zstd
 
 from collectors import warn
 from collectors.framework import StorageBackend, sha256_hex
@@ -370,6 +373,15 @@ def test_fleet_manifests_carry_git_ref(tmp_path):
     assert len(mans) == 2 and all(m["git_ref"] == "deadbeefcafe" for m in mans)
 
 
+def test_april_prune_keeps_a_paused_unit():
+    """Review finding: pruning last year's units also deleted a pause and its gate."""
+    node = {"states": {"FL-2026": {"paused": True}, "FL-2026-p2": {"last_hash": "x"}}}
+    entry = {"state": "FL", "format": "html", "data_url": "https://fl.gov/w?year={year}"}
+    warn.archive_paged(MemBackend(), entry, datetime(2027, 4, 1, tzinfo=timezone.utc), node,
+                       fetch=make_fetch({"https://fl.gov/w?year=2027": (200, b"<html></html>")}))
+    assert "FL-2026" in node["states"] and "FL-2026-p2" not in node["states"]
+
+
 # ------------------------------------------------------------------ seed integrity (the real seed)
 def test_seed_warn_integrity():
     seed_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "seed_warn.json")
@@ -384,6 +396,261 @@ def test_seed_warn_integrity():
         assert e.get("data_url") or (e.get("landing_url") and e.get("link_regex")), f"{e['state']} has no source"
         blob = json.dumps(e).lower()
         assert not any(b in blob for b in banned), f"{e['state']} references an aggregator"
+
+
+# ------------------------------------------------------------------ year rollover / paging (2027-01-01)
+FLY = "https://fl.gov/WarnList?year={year}"
+FL_ENTRY = {"state": "FL", "format": "html", "data_url": FLY, "page_param": "page"}
+
+
+def _page(nrows, tag="r", links=()):
+    """An HTML list of `nrows` notices with the source's own (html-escaped) page links."""
+    rows = "".join(f"<tr><td>{tag}-{i}</td></tr>" for i in range(nrows))
+    nav = "".join(f'<a href="/WarnList?year=2027&amp;page={n}">{n}</a>' for n in links)
+    return f"<!-- {tag} --><table><tbody>{rows}</tbody></table>{nav}".encode()
+
+
+def _fl_url(year, page=1):
+    return FLY.replace("{year}", str(year)) + (f"&page={page}" if page > 1 else "")
+
+
+def _store(entry, node, when, body, storage=None):
+    url = entry["data_url"].replace("{year}", str(when.year))
+    return warn.archive_state(storage or MemBackend(), entry, when, node,
+                              fetch=make_fetch({url: (200, body)}))
+
+
+def _run_at(tmp_path, when, entry, fetch, storage, slept=None):
+    """run_fleet with the clock pinned to `when`, sharing one health file between calls."""
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return when
+    orig = warn.datetime
+    warn.datetime = Clock
+    try:
+        return warn.run_fleet(_seed(tmp_path, [entry]), storage, health_path=str(tmp_path / "warn.json"),
+                              fetch=fetch, sleeper=(slept if slept is not None else []).append)
+    finally:
+        warn.datetime = orig
+
+
+def _health_states(tmp_path):
+    return json.load(open(tmp_path / "warn.json", encoding="utf-8"))["collectors"]["warn"]["states"]
+
+
+def test_new_year_page_is_not_a_volume_collapse():
+    """The real collect-warn failure of 2027-01-01: FL's fresh, empty 2027 page was judged against
+    the 2026 median of 101, flagged "extreme" and failed the whole job."""
+    node = {"states": {}}
+    for d in (28, 29, 30):
+        r = _store(FL_ENTRY, node, datetime(2026, 12, d, tzinfo=timezone.utc), _page(101, f"d{d}"))
+        assert r["volume_band"] == "ok"
+    r = _store(FL_ENTRY, node, datetime(2027, 1, 1, 12, tzinfo=timezone.utc), _page(0, "empty"))
+    assert r["action"] == "stored" and r["volume_band"] == "ok" and r["alarm"] is False
+
+    # the state record as deployed that day: no source_year yet, the empty page already in history
+    node = {"states": {"FL": {"rows_history": [101] * 7 + [0], "rows_median": 101,
+                              "last_hash": sha256_hex(_page(0, "empty")), "last_action": "stored"}}}
+    r = _store(FL_ENTRY, node, datetime(2027, 1, 2, tzinfo=timezone.utc), _page(2, "two"))
+    assert r["volume_band"] == "ok" and r["alarm"] is False
+
+    # the first week of a year grows from almost nothing: 1 notice -> 6 is not an anomaly
+    node = {"states": {}}
+    _store(FL_ENTRY, node, datetime(2027, 1, 2, tzinfo=timezone.utc), _page(1, "one"))
+    r = _store(FL_ENTRY, node, datetime(2027, 1, 7, tzinfo=timezone.utc), _page(6, "six"))
+    assert r["volume_band"] == "ok" and r["alarm"] is False
+
+    # NOT relaxed: a collapse inside one year still alarms ...
+    node = {"states": {}}
+    for d in (1, 2, 3):
+        _store(FL_ENTRY, node, datetime(2027, 6, d, tzinfo=timezone.utc), _page(101, f"j{d}"))
+    r = _store(FL_ENTRY, node, datetime(2027, 6, 4, tzinfo=timezone.utc), _page(0, "gone"))
+    assert r["volume_band"] == "extreme" and r["alarm"] is True
+
+    # ... and a source with no {year} keeps both its baseline across January and its 5x ceiling
+    fixed = {"state": "WA", "format": "html", "data_url": "https://wa.gov/warn"}
+    node = {"states": {}}
+    _store(fixed, node, datetime(2026, 12, 31, tzinfo=timezone.utc), _page(101, "a"))
+    r = _store(fixed, node, datetime(2027, 1, 1, tzinfo=timezone.utc), _page(0, "b"))
+    assert r["volume_band"] == "extreme" and r["alarm"] is True
+    node = {"states": {}}
+    _store(fixed, node, datetime(2027, 1, 2, tzinfo=timezone.utc), _page(1, "c"))
+    r = _store(fixed, node, datetime(2027, 1, 7, tzinfo=timezone.utc), _page(6, "d"))
+    assert r["volume_band"] == "extreme"
+
+
+def test_prior_year_is_read_through_march_only(tmp_path):
+    """Notices filed in late December are posted to the OLD year's page after January 1; reading
+    only the current year dropped them. From April the old year's records leave the health file, but
+    nothing is ever removed from storage."""
+    pages = {_fl_url(2027): (200, _page(3, "y27", links=(2,))),
+             _fl_url(2027, 2): (200, _page(2, "y27p2")),
+             _fl_url(2026): (200, _page(3, "y26", links=(2,))),
+             _fl_url(2026, 2): (200, _page(2, "y26p2"))}
+    st = MemBackend()
+    for when in (datetime(2027, 1, 5, tzinfo=timezone.utc), datetime(2027, 3, 31, tzinfo=timezone.utc)):
+        calls = []
+        _run_at(tmp_path, when, FL_ENTRY, make_fetch(pages, calls), st)
+        assert _fl_url(2026) in calls and _fl_url(2026, 2) in calls
+    assert {"FL", "FL-2027-p2", "FL-2026", "FL-2026-p2"} == set(_health_states(tmp_path))
+    stored = set(st.d)
+    calls = []
+    _run_at(tmp_path, datetime(2027, 4, 1, tzinfo=timezone.utc), FL_ENTRY, make_fetch(pages, calls), st)
+    assert calls == [_fl_url(2027), _fl_url(2027, 2)]
+    assert set(_health_states(tmp_path)) == {"FL", "FL-2027-p2"}
+    assert stored <= set(st.d)
+
+
+def test_paged_source_is_read_completely(tmp_path):
+    """FL lists 100 notices per page and only page 1 was ever saved. Further pages come from the
+    source's own links, each as its own unit, with a pause between every request."""
+    pages = {_fl_url(2027): (200, _page(5, "p1", links=(1, 2, 3))),
+             _fl_url(2027, 2): (200, _page(5, "p2", links=(3, 4))),      # reveals a further page
+             _fl_url(2027, 3): (200, _page(5, "p3")),
+             _fl_url(2027, 4): (200, _page(1, "p4")),
+             _fl_url(2026): (200, _page(5, "o1", links=(2,))),
+             _fl_url(2026, 2): (200, _page(4, "o2"))}
+    st, calls, slept = MemBackend(), [], []
+    res = _run_at(tmp_path, datetime(2027, 1, 5, tzinfo=timezone.utc), FL_ENTRY,
+                  make_fetch(pages, calls), st, slept=slept)
+    assert sorted(calls) == sorted(pages) and calls.count(_fl_url(2027)) == 1
+    assert len(slept) == len(calls) - 1
+    units = {"FL", "FL-2027-p2", "FL-2027-p3", "FL-2027-p4", "FL-2026", "FL-2026-p2"}
+    assert set(_health_states(tmp_path)) == units and res["stored"] == 6 and res["quarantined"] == 0
+    for unit in units:                           # one object each, under its own prefix
+        raws = [k for k in st.d if k.startswith(f"raw/warn/{unit}/") and k.endswith(".zst")]
+        assert len(raws) == 1, unit
+        if unit == "FL":                         # the plain prefix holds page 1 of this year only
+            assert zstd.ZstdDecompressor().decompress(st.d[raws[0]]) == pages[_fl_url(2027)][1]
+    # without page_param nothing extra is requested, whatever the page links to
+    calls = []
+    plain = {k: v for k, v in FL_ENTRY.items() if k != "page_param"}
+    _run_at(tmp_path, datetime(2027, 4, 1, tzinfo=timezone.utc), plain, make_fetch(pages, calls), st)
+    assert calls == [_fl_url(2027)]
+
+
+def test_failing_later_page_quarantines_and_keeps_page_one(tmp_path):
+    """A broken page 2 must fail the run loudly without costing the page that did arrive."""
+    st = MemBackend()
+    res = _run_at(tmp_path, datetime(2027, 4, 1, tzinfo=timezone.utc), FL_ENTRY,
+                  make_fetch({_fl_url(2027): (200, _page(5, "p1", links=(2,)))}), st)
+    assert res["quarantined"] == 1
+    states = _health_states(tmp_path)
+    assert states["FL"]["last_action"] == "stored"
+    assert states["FL-2027-p2"]["last_action"] == "quarantined-fetch"
+    assert any(k.startswith("raw/warn/FL/") for k in st.d)
+
+
+def test_page_guard_alarms_instead_of_truncating(tmp_path):
+    """A source that links past the runaway guard must alarm, never be cut off silently."""
+    calls = []
+
+    def fetch(url, max_bytes=None, headers=None, timeout=300):
+        calls.append(url)
+        return 200, {}, _page(2, url, links=(40,))
+
+    res = _run_at(tmp_path, datetime(2027, 4, 1, tzinfo=timezone.utc), FL_ENTRY, fetch, MemBackend())
+    assert len(calls) == 30
+    assert res["quarantined"] == 1 and any(r["action"] == "error" and r["alarm"] for r in res["results"])
+
+
+def test_il_seed_matches_every_filename_style_seen():
+    """IL changes its report filename style month to month. The old pattern accepted one style, so
+    the resolver fell through to an older month and June-November 2026 reports were skipped while
+    the job stayed green. Uses the REAL seed entry."""
+    seed_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "seed_warn.json")
+    entry = next(e for e in warn.load_seed(seed_path) if e["state"] == "IL")
+    host = "https://www.illinoisworknet.com"
+    older = f"{host}/DownloadPrint/October2026MonthlyWARNReport.xlsx"
+    foreign = "https://evil.example.com/DownloadPrint/Dec2026MonthlyWARNReport.xlsx"
+    for href in (f"{host}/DownloadPrint/Nov_2026_Monthly_WARN_Report.xlsx",
+                 f"{host}/DownloadPrint/Sept%202026%20Monthly%20WARN%20Report.xlsx",
+                 "/DownloadPrint/Aug%202026%20Monthly%20WARN%20Report.xlsx",
+                 "/DownloadPrint/WARN%20Report%20Monthly%20July%202026.xlsx",
+                 "/DownloadPrint/June2026MonthlyWARNReport.xlsx"):
+        body = "".join(f'<a href="/_layouts/download.aspx?SourceUrl={u}">report</a>\n'
+                       for u in (foreign, href, older)).encode()
+        got = warn.resolve_data_url(entry, fetch=make_fetch({entry["landing_url"]: (200, body)}))
+        assert got == (href if href.startswith("https://") else host + href), href
+
+
+def test_paused_state_withholds_the_success_ping(tmp_path):
+    """CA paused after 3 failures and the very next all-green firing pinged success, so the check
+    went back UP and CA stayed dark from 2026-12-09. A failure elsewhere must still ping /fail."""
+    entries = [{"state": "CA", "format": "csv", "data_url": "https://ca.gov/warn.csv"},
+               {"state": "IL", "format": "csv", "data_url": "https://il.gov/warn.csv"}]
+    hp = tmp_path / "warn.json"
+    hp.write_text(json.dumps({"collectors": {"warn": {"states": {"CA": {"paused": True, "fail_streak": 3}}}}}),
+                  encoding="utf-8")
+    pings = []
+    orig = warn.http_get
+    warn.http_get = lambda url, **kw: pings.append(url) or (200, {}, b"")
+    try:
+        res = warn.run_fleet(_seed(tmp_path, entries), MemBackend(), health_path=str(hp),
+                             heartbeat_url="http://hb/warn", pause_s=0,
+                             fetch=make_fetch({"https://il.gov/warn.csv": (200, CSV)}))
+        assert res["paused"] == ["CA"] and res["quarantined"] == 0
+        assert res["heartbeat"] == "withheld(paused)" and pings == []
+        res = warn.run_fleet(_seed(tmp_path, entries), MemBackend(), health_path=str(hp),
+                             heartbeat_url="http://hb/warn", pause_s=0, fetch=make_fetch({}))
+        assert res["quarantined"] == 1 and pings == ["http://hb/warn/fail"]
+    finally:
+        warn.http_get = orig
+
+
+# ------------------------------------------------------------------ states on hold
+def test_a_state_on_hold_is_never_requested(tmp_path):
+    """CA's terms refuse automated tools. A hold must beat --only, keep the old record, stay visible
+    on every run, and not silence the heartbeat of the nine states that are collected."""
+    hp = tmp_path / "warn.json"
+    hp.write_text(json.dumps({"collectors": {"warn": {
+        "needs_gate": "warn-fetch-3x-CA", "paused_states": ["CA"],
+        "states": {"CA": {"paused": True, "fail_streak": 3}}}}}), encoding="utf-8")
+    seed = _seed(tmp_path, [
+        {"state": "CA", "format": "csv", "data_url": "https://ca.gov/warn.csv", "on_hold": "GATE-x"},
+        {"state": "IL", "format": "csv", "data_url": "https://il.gov/warn.csv"}])
+    calls, pings = [], []
+    fetch = make_fetch({"https://ca.gov/warn.csv": (200, CSV), "https://il.gov/warn.csv": (200, CSV)}, calls)
+    orig = warn.http_get
+    warn.http_get = lambda url, **kw: pings.append(url) or (200, {}, b"")
+    try:
+        res = warn.run_fleet(seed, MemBackend(), health_path=str(hp), heartbeat_url="http://hb/warn",
+                             pause_s=0, fetch=fetch)
+        assert calls == ["https://il.gov/warn.csv"] and res["held"] == ["CA"]
+        assert res["heartbeat"] == "pinged" and pings == ["http://hb/warn"]
+        node = json.load(open(hp, encoding="utf-8"))["collectors"]["warn"]
+        assert node["held_states"] == ["CA"] and node["paused_states"] == [] and "needs_gate" not in node
+        assert node["states"]["CA"]["paused"] is True
+        res = warn.run_fleet(seed, MemBackend(), health_path=str(hp), pause_s=0, fetch=fetch, only="CA")
+        assert res["empty"] and len(calls) == 1
+    finally:
+        warn.http_get = orig
+
+
+def test_real_seed_holds_ca_behind_a_filed_gate():
+    """The hold names its decision, and that decision is really filed for the operator."""
+    from opscore import gates
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    held = {e["state"]: e["on_hold"] for e in warn.load_seed(os.path.join(root, "collectors", "seed_warn.json")) if e.get("on_hold")}
+    assert list(held) == ["CA"]
+    queue = os.path.join(root, "ops", "state", "QUEUE")
+    found = [os.path.join(d, f) for d, _, fs in os.walk(queue) for f in fs if f == held["CA"] + ".md"]
+    assert len(found) == 1
+    assert gates.parse(open(found[0], encoding="utf-8").read(), found[0]).type == "source"
+
+
+def test_a_paused_unit_of_a_closed_year_still_counts_as_paused(tmp_path):
+    """Review finding: after March the closed year is no longer visited, so its pause vanished from
+    paused_states and the heartbeat went green while the gate was still open."""
+    hp = tmp_path / "warn.json"
+    hp.write_text(json.dumps({"collectors": {"warn": {"states": {"FL-2026-p2": {"paused": True}}}}}),
+                  encoding="utf-8")
+    seed = _seed(tmp_path, [{"state": "IL", "format": "csv", "data_url": "https://il.gov/warn.csv"}])
+    res = warn.run_fleet(seed, MemBackend(), health_path=str(hp), heartbeat_url="http://hb/warn", pause_s=0,
+                         fetch=make_fetch({"https://il.gov/warn.csv": (200, CSV)}))
+    assert res["paused"] == ["FL-2026-p2"] and res["heartbeat"] == "withheld(paused)"
+    assert res["needs_gate"] == "warn-fetch-3x-FL-2026-p2"
 
 
 def _run_plain():

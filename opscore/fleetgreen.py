@@ -41,7 +41,8 @@ UNREADABLE = "_unreadable"
 
 # Where a collector records a pause. Single-unit collectors set node-level `paused`; every FLEET
 # collector pauses at the UNIT level and publishes only its own list.
-PAUSE_KEYS = ("paused", "paused_quarters", "paused_states", "paused_boards")
+PAUSE_KEYS = ("paused", "paused_quarters", "paused_states", "paused_boards",
+              "held_states")          # warn: switched off until the operator decides its gate
 
 
 def paused_units(state: dict) -> list[str]:

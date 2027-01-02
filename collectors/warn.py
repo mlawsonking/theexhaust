@@ -11,10 +11,13 @@ Quarantine is reserved for FETCH failures (transport error / non-200 / block pag
 withhold the heartbeat. Parsing is stdlib-only (no new R1 deps): CSV/JSON exactly; XLSX/HTML via
 lightweight row counters; PDF/unknown → store raw, count withheld.
 
-Covenant (SPEC-01 §4): honest UA (framework `DEFAULT_UA`), one polite request per state per day,
+Covenant (SPEC-01 §4): honest UA (framework `DEFAULT_UA`), one polite pass per state per firing
+(a source that splits its list over pages is read page by page, paused between requests),
 primary state sources only (aggregators are cross-checks, never sources), no auth/ToS/CAPTCHA
 surface (each seed entry is onboarding-verified). 403-ladder: a datacenter-IP 403 → run from the
 operator box (step b); a collector-specific block/CAPTCHA → STOP + gate (never evade).
+A seed entry with `"on_hold": "GATE-..."` is never requested, from anywhere, until the operator
+decides that gate. Step (b) is not for a source whose terms refuse automated tools.
 
     python -m collectors.warn --verify [--local-root DIR] [--only CA] [--max-bytes N]
 """
@@ -46,6 +49,14 @@ PARSER_VERSION = "warn-parse-v1"
 # Volume-anomaly bands (SPEC-01 §5 / SPEC-03 §2), applied per state when the payload parses.
 VOLUME_BAND = (0.5, 3.0)
 VOLUME_EXTREME = (0.25, 5.0)
+# A source that publishes one page per calendar year restarts from zero each January, so growth is
+# judged against at least this many rows: 1 notice -> 6 in the first week is not an anomaly.
+# The collapse side is NOT relaxed.
+YEARLY_GROWTH_FLOOR = 20
+# A closed year keeps being read until the end of March: notices filed in the last days of December
+# are posted to the OLD year's page after the new one opens, and existing ones are still amended.
+PRIOR_YEAR_MONTHS = 3
+MAX_PAGES = 30                     # runaway guard; reaching it alarms, it never truncates silently
 
 
 def load_seed(path):
@@ -154,7 +165,7 @@ def _update_manifest(storage, datepath, entry, fname, full_hash, parsed_rows, pa
     storage.put(mkey, json.dumps(man, indent=2).encode())
 
 
-def volume_band(rec, parsed_rows, parse_ok):
+def volume_band(rec, parsed_rows, parse_ok, growth_floor=0):
     """Per-state volume-anomaly detection (W-005c/F12). W-004 relaxed schema-drift quarantining to
     parse-as-metadata; it did NOT waive the volume detector, so a flagship state silently collapsing
     from ~800 parsed rows to 3 must still flag. States that legitimately always parse to 0 (PA/WI —
@@ -167,9 +178,10 @@ def volume_band(rec, parsed_rows, parse_ok):
     if prior:                                  # 0/None median -> no baseline to judge against
         lo, hi = VOLUME_BAND
         xlo, xhi = VOLUME_EXTREME
-        if parsed_rows < xlo * prior or parsed_rows > xhi * prior:
+        up = max(prior, growth_floor)
+        if parsed_rows < xlo * prior or parsed_rows > xhi * up:
             band = "extreme"
-        elif parsed_rows < lo * prior or parsed_rows > hi * prior:
+        elif parsed_rows < lo * prior or parsed_rows > hi * up:
             band = "anomaly"
     return band, hist
 
@@ -185,7 +197,9 @@ def _quarantine(rec, kind, extra=None):
     return streak
 
 
-def archive_state(storage, entry, dt, node, *, fetch=http_get, max_bytes=None, ref=""):
+def archive_state(storage, entry, dt, node, *, fetch=http_get, max_bytes=None, ref="", page=None):
+    """Archive one fetch unit. `page` (optional list) receives the fetched bytes, so the caller can
+    read the source's own pagination links without requesting the page twice."""
     state = entry["state"]
     rec = node["states"].setdefault(state, {})
     fmt = entry.get("format", "")
@@ -207,6 +221,8 @@ def archive_state(storage, entry, dt, node, *, fetch=http_get, max_bytes=None, r
         _quarantine(rec, "quarantined-fetch", {"last_status": status})
         return {"state": state, "action": "quarantined", "alarm": True, "status": status}
 
+    if page is not None:
+        page.append(raw)
     full_hash = sha256_hex(raw)
     h12 = full_hash[:12]
     if rec.get("last_hash") == full_hash:  # per-state dedupe (also the cron-drift defense)
@@ -225,7 +241,17 @@ def archive_state(storage, entry, dt, node, *, fetch=http_get, max_bytes=None, r
 
     # 3) parse what's parseable → manifest metadata (never gates), but volume anomalies still FLAG
     parsed_rows, parse_ok = parse_count(fmt, raw)
-    band, hist = volume_band(rec, parsed_rows, parse_ok)
+    # A {year} source is a different page each January. Judging the new, near-empty one against
+    # last year's median failed the whole job on 2027-01-01 (FL: 0 rows vs 101) and would have kept
+    # failing until the new year filled up. A new year starts a new baseline.
+    yearly = "{year}" in (entry.get("data_url") or "")
+    if yearly and rec.get("source_year") != dt.year:
+        rec.pop("rows_history", None)
+        rec.pop("rows_median", None)
+        rec["source_year"] = dt.year
+    band, hist = volume_band(rec, parsed_rows, parse_ok, YEARLY_GROWTH_FLOOR if yearly else 0)
+    if entry.get("partial_list"):           # page 2+ of a list: its length is where the list ends,
+        band = "ok" if parse_ok else band   # not a volume signal (page 1 carries that)
     _update_manifest(storage, datepath, entry, fname, full_hash, parsed_rows, parse_ok, url,
                      ref=ref, volume_band=band)
     rec.update(last_success=utcnow_iso(), last_action="stored", last_hash=full_hash, source_url=url,
@@ -238,10 +264,67 @@ def archive_state(storage, entry, dt, node, *, fetch=http_get, max_bytes=None, r
             "alarm": band == "extreme"}
 
 
+def _linked_pages(param, raw):
+    """Page numbers the source itself links to. Nothing is guessed: no link, no request."""
+    rx = rb"[?&;]" + re.escape(param).encode() + rb"=(\d{1,4})\b"
+    return {int(n) for n in re.findall(rx, raw)}
+
+
+def archive_paged(storage, entry, dt, node, *, fetch=http_get, max_bytes=None, ref="", pause=None):
+    """Archive a {year}/paged source completely -> [result, ...], the state's own result first.
+
+    FL lists 100 notices per page and one list per calendar year. Only page 1 of the current year
+    was ever read, so older notices (and amendments to them) were never saved, and everything still
+    being posted to the old year was dropped at midnight UTC on January 1.
+
+    Every further page is its own unit, "<ST>-<year>[-p<n>]", with its own dedupe, fail streak,
+    pause and `raw/warn/<unit>/` prefix. Page 1 of the current year keeps the plain state key and
+    prefix, so readers of `raw/warn/<ST>/` still see exactly one list there."""
+    pause = pause or (lambda: None)
+    st, url_t, param = entry["state"], entry.get("data_url") or "", entry.get("page_param")
+    if "{year}" not in url_t:
+        return [archive_state(storage, entry, dt, node, fetch=fetch, max_bytes=max_bytes, ref=ref)]
+    years = [dt.year] + ([dt.year - 1] if dt.month <= PRIOR_YEAR_MONTHS else [])
+    for k in [k for k in node["states"] if re.fullmatch(re.escape(st) + r"-\d{4}(-p\d+)?", k)]:
+        # a paused unit stays: only an operator decision clears a pause, not the calendar
+        if int(k[len(st) + 1:][:4]) not in years and not node["states"][k].get("paused"):
+            del node["states"][k]           # a closed year's dedupe cache; the archive keeps its bytes
+    results = []
+    for year in years:
+        base = url_t.replace("{year}", str(year))
+        unit = f"{st}-{year}"
+        first = entry if year == dt.year else {**entry, "state": unit, "data_url": base}
+        if results:
+            pause()
+        page = []
+        results.append(archive_state(storage, first, dt, node, fetch=fetch, max_bytes=max_bytes,
+                                     ref=ref, page=page))
+        if not (param and page):
+            continue
+        last, n = max(_linked_pages(param, page[0]), default=1), 2
+        while n <= last:
+            if n > MAX_PAGES:
+                results.append({"state": unit, "action": "error", "alarm": True,
+                                "error": f"source links to page {last}; stopped at {MAX_PAGES}"})
+                break
+            pause()
+            page = []
+            results.append(archive_state(
+                storage, {**entry, "state": f"{unit}-p{n}", "partial_list": True,
+                          "data_url": f"{base}{'&' if '?' in base else '?'}{param}={n}"},
+                dt, node, fetch=fetch, max_bytes=max_bytes, ref=ref, page=page))
+            if page:                        # long lists only link to the next few pages
+                last = max(last, max(_linked_pages(param, page[0]), default=1))
+            n += 1
+    return results
+
+
 # --------------------------------------------------------------------------- fleet
 def run_fleet(seed_path, storage, health_path=None, heartbeat_url=None, repo_root=".",
               fetch=http_get, max_bytes=None, only=None, pause_s=None, sleeper=None):
-    states = load_seed(seed_path)
+    seed = load_seed(seed_path)
+    states = [e for e in seed if not e.get("on_hold")]
+    held = sorted(e["state"] for e in seed if e.get("on_hold"))
     if only:
         want = {s.strip().upper() for s in (only if isinstance(only, (list, set)) else [only])}
         states = [e for e in states if e["state"].upper() in want]
@@ -251,11 +334,16 @@ def run_fleet(seed_path, storage, health_path=None, heartbeat_url=None, repo_roo
     dt = datetime.now(timezone.utc)
     ref = git_ref(repo_root)          # resolved once per fleet run (one subprocess, not one per state)
     results = []
+
+    def pause():                       # SPEC-01 §4.1: rate-limit + jitter between same-fleet requests
+        polite_pause(POLITE_PAUSE_S if pause_s is None else pause_s, sleeper=sleeper)
+
     for i, e in enumerate(states):
-        if i:                          # SPEC-01 §4.1: rate-limit + jitter between same-fleet requests
-            polite_pause(POLITE_PAUSE_S if pause_s is None else pause_s, sleeper=sleeper)
+        if i:
+            pause()
         try:
-            results.append(archive_state(storage, e, dt, node, fetch=fetch, max_bytes=max_bytes, ref=ref))
+            results.extend(archive_paged(storage, e, dt, node, fetch=fetch, max_bytes=max_bytes,
+                                         ref=ref, pause=pause))
         except Exception as ex:        # storage/manifest failure on ONE state must not end the run
             node["states"].setdefault(e.get("state", "?"), {}).update(
                 last_run=utcnow_iso(), last_action="error", last_error=f"{type(ex).__name__}: {ex}")
@@ -263,44 +351,54 @@ def run_fleet(seed_path, storage, health_path=None, heartbeat_url=None, repo_roo
                             "error": str(ex)})
     stored = sum(1 for r in results if r["action"] == "stored")
     quarantined = sum(1 for r in results if r["action"] in ("quarantined", "error"))
-    paused = [r["state"] for r in results if r["action"] == "paused"]
+    # From the records, not this run's results: a paused unit of a closed year is no longer visited
+    # after March, but only the operator clears a pause. A held state's pause is settled by its gate.
+    active = {k: v for k, v in node["states"].items() if k.split("-")[0] not in held}
+    paused = sorted(k for k, v in active.items() if v.get("paused"))
     extreme = [r["state"] for r in results if r.get("volume_band") == "extreme"]
     # last_action must REPORT the quarantine, or _collector.yml skips the state commit and the
     # quarantine/pause evidence never reaches main (W-005c/F01). last_success means what it says.
     node.update(last_action=("quarantined" if quarantined else ("stored" if stored else "unchanged")),
                 git_ref=ref, state_count=len(states), quarantined=quarantined,
-                paused_states=paused, volume_extreme=extreme)
+                paused_states=paused, held_states=held, volume_extreme=extreme)
     node.update(**({"last_success": utcnow_iso()} if not quarantined else {"last_run": utcnow_iso()}))
-    gate = _fleet_gate(node, "warn", "states")
+    gate = _fleet_gate(node, "warn", active)
     if health_path:
         health["generated"] = utcnow_iso()
         os.makedirs(os.path.dirname(health_path) or ".", exist_ok=True)
         json.dump(health, open(health_path, "w", encoding="utf-8"), indent=2)
     # An empty fleet is a silent stop, not a success — never ping the dead-man green (F15).
     empty = not states
-    hb = _heartbeat(heartbeat_url, ok=(quarantined == 0 and not empty))
+    hb = _heartbeat(heartbeat_url, ok=(quarantined == 0 and not empty), withhold=("paused" if paused else None))
     return {"states": len(states), "stored": stored,
             "unchanged": sum(1 for r in results if r["action"] == "unchanged"),
             "quarantined": quarantined, "paused": paused, "empty": empty,
-            "volume_extreme": extreme, "needs_gate": gate, "heartbeat": hb, "results": results}
+            "volume_extreme": extreme, "held": held, "needs_gate": gate, "heartbeat": hb, "results": results}
 
 
-def _fleet_gate(node, collector, unit_key):
+def _fleet_gate(node, collector, units):
     """Surface a paused unit as a node-level `needs_gate` so weekly.file_collector_gates — which
     only reads top-level collector records — can file exactly one source gate (W-005c/F05).
     The value ends up inside a gate FILENAME, so it must stay slug-safe."""
-    paused = sorted(k for k, v in (node.get(unit_key) or {}).items() if v.get("paused"))
+    paused = sorted(k for k, v in units.items() if v.get("paused"))
     if paused:
-        units = "-".join(re.sub(r"[^A-Za-z0-9._-]+", "-", p) for p in paused)
-        node["needs_gate"] = f"{collector}-fetch-3x-{units}"
+        names = "-".join(re.sub(r"[^A-Za-z0-9._-]+", "-", p) for p in paused)
+        node["needs_gate"] = f"{collector}-fetch-3x-{names}"
     else:
         node.pop("needs_gate", None)
     return node.get("needs_gate")
 
 
-def _heartbeat(url, ok=True):
+def _heartbeat(url, ok=True, withhold=None):
     """Ping the logical 'warn' healthcheck (SPEC-02 §1). Inert if unset; any quarantine → /fail.
-    Never raises into the caller."""
+    Never raises into the caller.
+
+    `withhold`: a state is paused, so nothing is collecting it. Pinging success would flip the check
+    back to UP on the very next firing after the third failure, which is how CA stayed dark from
+    2026-12-09 with every run green. Same rule as cms-pbj (W-007c/G03); a failure still pings. A
+    state on hold does not withhold: that is a filed decision, listed in `held_states` on every run."""
+    if ok and withhold:
+        return f"withheld({withhold})"
     if not url:
         return "unset"
     target = url if ok else url.rstrip("/") + "/fail"

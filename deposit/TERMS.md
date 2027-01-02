@@ -24,7 +24,7 @@ reported them, so check the page before relying on them.
 |---|---|
 | NHTSA recalls | The agency's terms page refused our request and the [federal catalogue entry](https://catalog.data.gov/dataset/nhtsas-office-of-defects-investigation-odi-recalls-complaints-flat-file) gives no licence. It is probably public domain as a federal work. |
 | NHTSA complaints | Holds vehicle numbers, home towns and free text written by members of the public. |
-| California layoff notices | The [conditions of use](https://edd.ca.gov/en/about_edd/conditions_of_use/) let people copy most information but do not allow automated tools to collect it without permission. Held back until the operator decides what follows. Seen directly. |
+| California layoff notices | The [conditions of use](https://edd.ca.gov/en/about_edd/conditions_of_use/) let people copy most information but do not allow automated tools to collect it without permission. An automated tool collected our copies before we had read that, and without permission. The layoff-notice study uses 37 of them and says so. The raw files stay out of this package. Seen directly. |
 | Washington layoff notices | The [state page](https://esd.wa.gov/newsroom/ESD-privacy-statement) requires permission to use its content. Read through a tool. |
 | Wisconsin layoff notices | The [state policy](https://www.wisconsin.gov/Pages/Policies.aspx) is for non-commercial use, with permission needed beyond fair use. Read through a tool. |
 | Pennsylvania layoff notices | The [state site](https://www.pa.gov/privacy-policy) says all rights reserved and gives no reuse licence. Read through a tool. |
