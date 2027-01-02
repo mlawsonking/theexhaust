@@ -21,13 +21,18 @@ import json
 import os
 import posixpath
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from sitegen import build as core
 from sitegen import markdown
 
 esc = html.escape
 REPO = core.REPO_URL
+
+PINS = "sitegen/pins.json"
+PINNED = ("CORRECTIONS.md", "catalogue/collections.json", "retrocast/hospital-care/REPORT.md",
+          "retrocast/nhtsa-recalls/REPORT.md", "retrocast/hospital-care/results/v1/scorecard.json",
+          "retrocast/nhtsa-recalls/results/v1/scorecard.json")
 
 NAV = [("index.html", "Home"), ("archive.html", "Archive"), ("nursing-homes.html", "Nursing homes"),
        ("vehicle-recalls.html", "Vehicle recalls"), ("method.html", "Method"),
@@ -87,6 +92,36 @@ def _need(doc, path, where):
     return cur
 
 
+def fingerprints(root):
+    return {rel: hashlib.sha256(_read(root, rel).encode("utf-8")).hexdigest() for rel in PINNED}
+
+
+def check_pins(root):
+    """Hand-written and frozen inputs must be exactly the ones somebody last read and approved. A
+    report cut in half is still valid Markdown, so only a fingerprint can catch it."""
+    pins, now = _json(root, PINS), fingerprints(root)
+    changed = sorted(rel for rel in PINNED if pins.get(rel) != now[rel])
+    if changed:
+        raise RecordInputError(f"changed since last approved: {', '.join(changed)}. If the change is "
+                               f"meant, read it and run: python -m sitegen.record --approve")
+
+
+def check_verdicts(cards):
+    """Work out each pass or fail again from the scores and marks, and compare."""
+    for name, c in cards.items():
+        every = [(name, c)] + [(f"{name}/{k}", v) for k, v in c["comparators"].items() if isinstance(v, dict)]
+        for label, x in every:
+            m, b, det = x["metrics"], c["bars"], x["pass_detail"]
+            lead = m["median_lead_days"]
+            want = {"beats_baseline": m["pr_auc"] >= m["baseline_pr_auc"] + b["auc_margin"],
+                    "precision_ok": m["precision"] >= b["precision"],
+                    "recall_ok": m["event_recall"] >= b["recall"],
+                    "lead_ok": lead is not None and lead >= b["median_lead_days"]}
+            wrong = [k for k, v in want.items() if det.get(k) != v]
+            if wrong:
+                raise RecordInputError(f"scorecard {label}: {wrong} contradict the scores")
+
+
 def load_index(root):
     text = _read(root, "catalogue/index.csv")
     meta = _json(root, "catalogue/index-meta.json")
@@ -103,6 +138,8 @@ def load_index(root):
 def load_collections(root, rows):
     doc = _json(root, "catalogue/collections.json")
     cols = _need(doc, "collections", "collections.json")
+    if len({c["id"] for c in cols}) != len(cols):
+        raise RecordInputError("collections.json lists a collection twice")
     described = {c["id"] for c in cols}
     held = {r["collection"] for r in rows}
     missing = {h for h in held if not h.startswith("quarantine/")} - described
@@ -123,7 +160,7 @@ def load_health(root, cols):
         rec = files[name]
         if part:
             rec = _need(rec, f"states.{part}", f"health/{name}.json")
-        _need(rec, "last_success", f"health record {c['health']}")
+        _moment(_need(rec, "last_success", f"health record {c['health']}"))
         out[c["health"]] = rec
     return out
 
@@ -140,11 +177,19 @@ def load_corrections(root):
 
 
 # ------------------------------------------------------------------ small helpers
-def _day(iso):
+def _moment(iso):
+    """A full UTC time, not before the archive's first year and not in the future."""
     try:
-        d = datetime.strptime(iso[:10], "%Y-%m-%d")
-    except ValueError as e:
-        raise RecordInputError(f"{iso!r} is not a date") from e
+        t = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError) as e:
+        raise RecordInputError(f"{iso!r} is not a UTC time") from e
+    if t.year < 2026 or t > datetime.now(timezone.utc) + timedelta(hours=1):
+        raise RecordInputError(f"{iso!r} cannot be right: before the archive began, or in the future")
+    return t
+
+
+def _day(iso):
+    d = _moment(iso)
     return f"{d.day} {d:%B %Y}"
 
 
@@ -190,7 +235,7 @@ def shell(title, body, active, as_of):
             f"<title>{esc(title)} · {core.BRAND}</title><style>{CSS}</style></head><body>"
             f"<header class=site><span class=brand>{core.BRAND}</span><nav>{nav}</nav></header>"
             f"<main>{body}</main>"
-            f'<footer>Archive read on {_day(as_of)}. Nothing here is live. '
+            f'<footer>Archive read on {_day(as_of)}. Nothing here is live. All dates are UTC. '
             f'<a href="{REPO}">Code and records</a> · <a href="{REPO}/issues">Report a mistake</a>'
             f"</footer></body></html>\n")
 
@@ -204,25 +249,25 @@ def home(d):
     latest = d["entries"][0]
     b = [f"<h1>A record of public data, and of two forecasts that failed</h1>",
          f"<p class=lede>Since {_day(first)} The Exhaust has saved dated copies of some US government "
-         f"data files and state layoff-notice pages. It also tested whether two of those files could "
-         f"give early warning of trouble. Neither could.</p>",
+         f"data files, state layoff-notice pages and a few job boards. It also tested two methods for "
+         f"getting early warning of trouble from those files. Neither passed.</p>",
          "<h2>What is here</h2>",
          f'<p><a href="archive.html"><strong>The archive.</strong></a> {d["meta"]["files"]:,} files, '
          f'{_size(d["meta"]["stored_bytes"])}. Nearly all have a recorded time, source and fingerprint, '
          f"so you can check that a copy has not been altered since it was saved.</p>",
          '<p><a href="nursing-homes.html"><strong>Nursing homes: failed.</strong></a> Could staffing '
-         "levels warn of harm found by inspectors? Worse than simply looking at a home's past "
-         "citations.</p>",
-         '<p><a href="vehicle-recalls.html"><strong>Vehicle recalls: failed.</strong></a> Could driver '
-         "complaints warn of a recall? Worse than simply counting complaints.</p>",
+         "warn of harm that inspectors would later find? Our method ranked homes worse than their past "
+         "citations did.</p>",
+         '<p><a href="vehicle-recalls.html"><strong>Vehicle recalls: failed.</strong></a> Could the '
+         "pattern of driver complaints warn of a recall? Our method ranked worse than simply counting the "
+         "complaints.</p>",
          f'<p><a href="corrections.html"><strong>Corrections.</strong></a> {len(d["entries"])} so far. '
          f"The latest: {markdown.inline(latest[2], lambda u: None)}.</p>",
          "<h2>What this is not</h2><ul>",
-         "<li><strong>Not a layoff tracker.</strong> Other services cover far more states and are kept "
-         "current. We publish no layoff counts.</li>",
+         "<li><strong>Not a layoff tracker.</strong> We publish no layoff counts.</li>",
          "<li><strong>Not live.</strong> Each page says when its facts were read.</li>",
-         "<li><strong>Not the only copy of most of this.</strong> The federal files come from agencies "
-         "that publish them, and some keep older versions too.</li>",
+         "<li><strong>Not the only copy of the federal files.</strong> The agencies publish them, and "
+         "some keep older versions too.</li>",
          "<li><strong>Not complete.</strong> Some state pages were only partly saved. The "
          '<a href="archive.html">archive page</a> lists the gaps we know of.</li></ul>',
          "<h2>Why publish failures</h2>",
@@ -249,14 +294,13 @@ def _entry(c, d):
          f"<dt>Last good check on record</dt><dd>{_day(health['last_success'])}</dd>",
          f"<dt>Last fetched from</dt><dd><code>{esc(newest['source_url'])}</code></dd>"]
     if aside:
-        b.append(f"<dt>Set aside</dt><dd>{len(aside):,} more files did not match the expected layout. "
-                 f"They are kept and not counted above.</dd>")
+        b.append(f"<dt>Set aside</dt><dd>{len(aside):,} {esc(c['set_aside'])}</dd>")
     if c["copy_terms"] == "allowed":
         b.append(f'<dt>Newest copy</dt><dd><a href="{esc(d["base"] + newest["key"])}">download</a>, '
                  f"SHA-256 <code>{newest['sha256']}</code></dd>")
     else:
-        b.append("<dt>Copies</dt><dd>Not offered for download here. The source's terms do not clearly "
-                 "allow it. The index gives each file's fingerprint and time.</dd>")
+        b.append("<dt>Copies</dt><dd>Not offered for download here. The source's terms do not allow "
+                 "it, or we have not settled whether they do. The index gives each file's fingerprint and time.</dd>")
     b.append("</dl>")
     if c["gaps"]:
         b.append("<p><strong>Known gaps</strong></p><ul class=tight>"
@@ -286,24 +330,25 @@ def archive(d):
          "If the name ends in <code>.zst</code>, unpack it with the free tool <code>zstd</code>. Then "
          "work out its SHA-256 and compare it with the index. A match shows the file is the one we "
          "saved. It does not prove what the source showed anyone else that day.</p>",
-         f"<p class=muted>{d['meta']['without_manifest']:,} files that did not match the expected layout "
-         "have no full fingerprint in the index.</p>"]
+         f"<p class=muted>The {d['meta']['without_manifest']:,} set-aside files have no "
+         "full fingerprint in the index.</p>"]
     for g in groups:
         b.append(f"<h2>{esc(g)}</h2>")
         b += [_entry(c, d) for c in d["collections"] if c["group"] == g]
     return shell("Archive", "".join(b), "archive.html", d["meta"]["read_at"])
 
 
-def _bar_rows(card, rival, extra=None):
+def _bar_rows(card, rival, event, extra=None):
     m, bars, det = card["metrics"], card["bars"], card["pass_detail"]
     lines = [
-        ("Ranking score, against " + rival, f"at least {m['baseline_pr_auc'] + bars['auc_margin']:.4f}",
+        ("Ranking score, compared with " + rival, f"at least {m['baseline_pr_auc'] + bars['auc_margin']:.4f}",
          f"{m['pr_auc']:.4f}", det["beats_baseline"],
-         lambda x: (f"{x['metrics']['pr_auc']:.4f}", x["pass_detail"]["beats_baseline"])),
-        ("Of the weeks flagged, how many were followed by an event", f"at least {_pct(bars['precision'])}",
+         lambda x: (f"{x['metrics']['pr_auc']:.4f} (its own mark: "
+                    f"{x['metrics']['baseline_pr_auc'] + bars['auc_margin']:.4f})", x["pass_detail"]["beats_baseline"])),
+        (f"Flagged weeks followed by a {event} within {card['horizon_periods']} weeks", f"at least {_pct(bars['precision'])}",
          _pct(m["precision"]), det["precision_ok"],
          lambda x: (_pct(x["metrics"]["precision"]), x["pass_detail"]["precision_ok"])),
-        ("Of the events, how many were flagged beforehand", f"at least {_pct(bars['recall'])}",
+        (f"Share of {event}s that were flagged beforehand", f"at least {_pct(bars['recall'])}",
          _pct(m["event_recall"]), det["recall_ok"],
          lambda x: (_pct(x["metrics"]["event_recall"]), x["pass_detail"]["recall_ok"])),
         ("Typical warning time", f"at least {bars['median_lead_days']:.0f} days",
@@ -322,13 +367,13 @@ def _bar_rows(card, rival, extra=None):
     return '<div class="scroll"><table>' + "".join(out) + "</table></div>"
 
 
-def _failure(d, index, title, lede, notes, rival, extra=None):
+def _failure(d, index, title, lede, notes, rival, event, extra=None):
     card = d["cards"][index]
     missed = sum(not card["pass_detail"][k] for k in ("beats_baseline", "precision_ok", "recall_ok", "lead_ok"))
     reg = d["preregs"][index]
     b = [f"<h1>{esc(title)}</h1>", f"<p class=lede>{lede}</p>",
          f"<p>All four marks had to be met. {missed} were missed.</p>",
-         _bar_rows(card, rival, extra)]
+         _bar_rows(card, rival, event, extra)]
     b += [f"<p>{n}</p>" for n in notes]
     b.append(f'<p class=muted>Method and pass marks: <a href="{REPO}/blob/main/{esc(reg)}">written down '
              f'first</a>. Numbers: <a href="{REPO}/blob/main/{esc(card["_results_dir"])}/scorecard.json">'
@@ -347,19 +392,20 @@ def nursing_homes(d):
     second = _need(c, "comparators.name_change_sensitivity", "nursing-home scorecard")
     return _failure(
         d, "hospital-care", "Nursing-home staffing did not give early warning of harm",
-        "We tested whether changes in nurse staffing could flag a home before inspectors cited it for "
-        "harming a resident. It did worse than looking at how often the home had been cited before.",
+        "We tested whether nurse staffing levels and patterns could flag a home before inspectors cited it "
+        "for actual harm, or immediate danger, to residents. At ranking homes by risk, our method did worse "
+        "than the home's own record of past citations.",
         [f"The simple comparison, a home's own past rate of harm citations, scored "
          f"{m['baseline_pr_auc']:.4f}. Staffing scored {m['pr_auc']:.4f}. Higher is better.",
          f"The last column is a second run we had promised to publish and left out: it drops the weeks of "
          f"{_need(c, 'diagnostics.ccns_renamed', 'nursing-home scorecard'):,} homes that changed name. Its "
-         f"third measure is above the mark, but events at the dropped homes count as misses, so the two "
-         f'columns are not like for like. See <a href="corrections.html#C-002">correction C-002</a>.',
+         f"third measure is above the mark, but citations at the dropped homes count as missed there, so the "
+         f'two columns cannot be compared directly. See <a href="corrections.html#C-002">correction C-002</a>.',
          "Meeting the warning-time mark is not a sign of skill. Flagging every home every week meets it "
          "too.",
          "This says nothing about whether staffing matters to residents. It says this method did not "
          "forecast citations."],
-        "past citations", ("Second run, without renamed homes", second))
+        "past citations", "harm citation", ("Second run, without renamed homes", second))
 
 
 def vehicle_recalls(d):
@@ -374,19 +420,20 @@ def vehicle_recalls(d):
     return _failure(
         d, "nhtsa-recalls", "Driver complaints did not give early warning of recalls",
         "We tested whether the pattern of complaints about a vehicle part could flag a recall before it "
-        "was announced. It did worse than simply counting the complaints.",
+        "was reported. At ranking parts by risk, our method did worse than simply counting the complaints.",
         [f"The simple comparison, the number of recent complaints, scored {m['baseline_pr_auc']:.4f}. Our "
          f"method scored {m['pr_auc']:.4f}. Higher is better, and both are low.",
-         f"At the setting learned from the earlier years, the method flagged every week it scored. That is why "
+         f"The alarm level was learned from earlier years. It came out so low that every week scored was flagged. That is why "
          f"{_pct(m['precision'])} of flagged weeks were followed by a recall: it is the rate for all scored "
          f"weeks. Its warning time means nothing for the same reason.",
-         f"The score covers only weeks with a recent complaint. {_pct(unseen)} of the weeks that did come "
-         f"before a recall had none, so they were outside the score. And {_pct(no_trace)} of the recalls tested had no "
-         f"matching complaint in the half-year before. "
+         f"The score covers only weeks with a recent complaint. {_pct(unseen)} of the weeks that led up "
+         f"to a recall had no recent complaint, so they were never scored. And for {_pct(no_trace)} of the recall "
+         f"events tested, our matching found no week it could score in the {c['horizon_periods']} weeks up to the "
+         f"recall report. "
          f'See <a href="corrections.html#C-005">correction C-005</a>.',
          "This says nothing about whether complaints help the agency's own investigators. It says this "
          "method did not forecast recalls."],
-        "counting complaints")
+        "counting complaints", "recall")
 
 
 def method(d):
@@ -401,7 +448,7 @@ def method(d):
          "<p>The times and fingerprints are our own records. No outside party has certified them.</p>",
          "<h2>The two tests</h2>",
          "<p>For each test we recorded the question, the method and the pass marks in this "
-         "repository before scoring it. We then scored it on later years that were not used to fit it. "
+         "repository before scoring it. We then scored it on a later period that was not used to fit it. "
          f"Anyone can read the history in the <a href=\"{REPO}/commits/main\">public log</a>. The dates "
          "in it are set by the author's computer, so they are good evidence of the order, not proof.</p>",
          "<p>Each test used one saved version of its data. Agencies revise their files, so a later "
@@ -451,11 +498,13 @@ def status(d):
 
 # ------------------------------------------------------------------ build
 def load(root):
+    check_pins(root)
     rows, meta, index_text = load_index(root)
     doc = load_collections(root, rows)
     cards = {c["index"]: c for c in core._scorecards(root)}
     if set(cards) != set(REPORTS):
         raise RecordInputError(f"expected scorecards for {sorted(REPORTS)}, found {sorted(cards)}")
+    check_verdicts(cards)
     corr_text, entries = load_corrections(root)
     return {"rows": rows, "meta": meta, "index_text": index_text, "collections": doc["collections"],
             "base": _need(doc, "public_base", "collections.json"), "cards": cards,
@@ -483,3 +532,13 @@ def render_all(root):
         if found:
             raise RecordInputError(f"{name} contains what looks like a personal detail: {found[:3]}")
     return pages
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] != ["--approve"]:
+        raise SystemExit("usage: python -m sitegen.record --approve   (after reading the changed files)")
+    with open(PINS, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(fingerprints("."), fh, indent=2)
+        fh.write("\n")
+    print(f"approved: {', '.join(PINNED)}")

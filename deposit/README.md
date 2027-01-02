@@ -64,7 +64,10 @@ python -m retrocast.hospital_care.run_v1 --out rerun
 
 Add `--data <this package>/data` to the fetch line to use the files here instead of downloading.
 Compare `rerun/scorecard.json` with `retrocast/hospital-care/results/v1/scorecard.json`. The
-`metrics`, `bars`, `pass` and `comparators` parts should match. The date and commit will differ.
+`metrics`, `bars` and `pass` parts should match exactly. The date and commit will differ. A few numbers
+in `comparators`, `model`, `diagnostics` and `operating_threshold` may differ in about the 15th
+significant digit, which is rounding in the arithmetic library, not a different result. We did this from a
+fresh copy with no keys on 2027-01-01 and got exactly that, in about three minutes after the download.
 
 ## The vehicle-recall test
 

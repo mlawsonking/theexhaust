@@ -14,6 +14,7 @@ name: site
 # Modes. `record` is the small static record (archive, two failed tests, corrections, status). It
 # reads only files in this repository: no archive access, no secrets, no commit. `layoff-pages` is the
 # older layoff/posting/feed site; it is kept for inspection and CANNOT be deployed from here.
+# Its step that committed receipts back to main is gone: nothing it builds is published.
 #
 # There is NO cron here on purpose: a scheduled full-site publish would decide ⚑ #219 by default,
 # and nothing in this project publishes because a timer said so. Add the cron when the gate lands.
@@ -40,17 +41,17 @@ jobs:
   build:
     runs-on: ubuntu-latest          # standard runner only (larger runners bill on public repos)
     permissions:
-      contents: write               # to commit the receipts bundles back (public evidence record)
+      contents: read                # this job never writes to the repository
     env:
-      # Read-only use of the archive: the compiler only GETs archived objects and manifests.
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
-      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      # Only the layoff-pages build gets archive keys, and it only reads.
+      R2_BUCKET: ${{ inputs.mode == 'layoff-pages' && secrets.R2_BUCKET || '' }}
+      R2_ENDPOINT: ${{ inputs.mode == 'layoff-pages' && secrets.R2_ENDPOINT || '' }}
+      R2_ACCESS_KEY_ID: ${{ inputs.mode == 'layoff-pages' && secrets.R2_ACCESS_KEY_ID || '' }}
+      R2_SECRET_ACCESS_KEY: ${{ inputs.mode == 'layoff-pages' && secrets.R2_SECRET_ACCESS_KEY || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0            # full history so the receipts-commit rebase-retry can replay
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -89,27 +90,6 @@ jobs:
           name: site-dist-${{ inputs.mode }}
           path: site/dist
           retention-days: 14
-
-      - name: Persist receipts bundles (the public evidence record)
-        if: inputs.mode == 'layoff-pages'
-        run: |
-          # Every published number's evidence lands in git, so the record of WHAT WAS PUBLISHED
-          # WHEN is timestamped by something we do not control. Mirrors the W-002b collector-state
-          # commit: additive files, rebase-retry on a concurrent collector push, loud failure.
-          if [ -z "$(git status --porcelain -- site/receipts)" ]; then
-            echo "no new receipts"; exit 0
-          fi
-          git config user.name  "exhaust-bot"
-          git config user.email "bot@theexhaust.org"
-          n=$(git status --porcelain -- site/receipts | wc -l)
-          git add site/receipts
-          git commit -q -m "receipts: ${n} bundle change(s) from the site build [skip ci]"
-          for attempt in 1 2 3; do
-            if git push origin HEAD:main 2>/dev/null; then echo "receipts pushed (try ${attempt})"; exit 0; fi
-            echo "push rejected; rebase+retry (${attempt})"
-            git pull --rebase --autostash origin main || { echo "rebase failed"; exit 1; }
-          done
-          echo "receipts push failed after retries"; exit 1
 
       - name: Deploy to Cloudflare Pages
         if: inputs.deploy
