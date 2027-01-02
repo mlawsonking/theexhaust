@@ -335,8 +335,9 @@ class Study:
         near = [t for t in same if where(t.row) == place] if not rd.is_blank(place) else same
         if not (first.update_no or first.is_update):
             # Only a rescission mark, no word saying it updates something: it may be a different notice
-            # that arrived already rescinded. It must share the notice date or the effective date.
-            dated = ("effective date", "layoff date", rd.DATE_FIELD.get(self.state))
+            # that arrived already rescinded. It must share the notice date or, where the state gives none,
+            # the effective date.
+            dated = (rd.DATE_FIELD.get(self.state, "effective date"),)
             values = lambda r: {f: v for f, v in r.identity + r.details if f in dated and v not in (None, rd.ABSENT)}
             mine = values(first)
             near = [t for t in near if not mine or any(values(t.row).get(f) == v for f, v in mine.items())]

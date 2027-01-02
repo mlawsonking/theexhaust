@@ -466,7 +466,11 @@ def test_third_round():
     newer = m("*RESCINDED* Acme", 77, eff="01/15/2027", notice="09/02/2026")
     assert not heads(study([md(FILL + [m("Acme")]), md(FILL + [m("Acme"), newer])])), "a different, later notice"
     base = [w(f"Mill {i}", got=f"8/{i + 1}/2026") for i in range(8)] + [w("Acme")]
-    assert not heads(study([wi(base), wi(base + [w("Acme", "9", "9/5/2026", "RN", "1/5/2027")])], "WI"))
+    for day in ("1/5/2027", "11/1/2026"):                            # the second shares the layoff date
+        assert not heads(study([wi(base), wi(base + [w("Acme", "9", "9/5/2026", "RN", day)])], "WI")), day
+    for date_, n in (("09/02/2026", {}), ("08/15/2026", {"rescinded": 1})):
+        row = m("*RESCINDED* Acme", 77, notice=date_)
+        assert heads(study([md(FILL + [m("Acme")]), md(FILL + [m("Acme"), row])])) == n, date_
     fill = [[f"P{i}", "Newark", "May", "46112", "5"] for i in range(8)]
     nj = lambda *rows: xlsx({"2026 WARN Notices": [NJ_HEAD] + fill + list(rows)})
     acme = ["Acme", "Trenton", "May", "46200", "9"]
