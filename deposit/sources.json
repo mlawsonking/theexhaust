@@ -8,7 +8,7 @@
     "warn/NJ": {"include": true, "reason": "State says anyone may copy or distribute its information"},
     "nhtsa-recalls": {"include": false, "reason": "The agency's terms page refused our request and the federal catalogue states no licence"},
     "nhtsa-complaints": {"include": false, "reason": "Holds vehicle numbers, home towns and free text written by drivers"},
-    "warn/CA": {"include": false, "reason": " The layoff-notice study uses 37 of our copies and says how they were collected. The raw files stay out of this package."},
+    "warn/CA": {"include": false, "reason": "The state's conditions of use allow copying but not automated collection without permission, which is how our copies were collected. The layoff-notice study uses 37 of them and says so"},
     "warn/WA": {"include": false, "reason": "State requires permission"},
     "warn/WI": {"include": false, "reason": "State allows non-commercial use only; anything more needs permission"},
     "warn/MD": {"include": false, "reason": "No clear permission found"},
