@@ -217,3 +217,8 @@ any relationship between a staffing value and a citation outcome. No model was f
 correlated with any label, no threshold evaluated. The per-year harm shares in §5 are label-side
 marginals and are the reason the precision bar in the registration is set *above* the base rate
 rather than at it — the specific way the NHTSA v1 precision bar turned out vacuous.
+
+---
+
+> **Note added 2027-01-01.** Parts of this file are corrected in [CORRECTIONS.md](../../CORRECTIONS.md): C-001 (CMS does keep older copies).
+> The text above is unchanged.

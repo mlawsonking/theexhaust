@@ -198,3 +198,8 @@ reading the code:
   For NHTSA v1 the orchestrator required an *independent* hostile-review confirmation before
   publication; the same precondition should apply here, and this document does not substitute for
   it.
+
+---
+
+> **Note added 2027-01-01.** Parts of this file are corrected in [CORRECTIONS.md](../../CORRECTIONS.md): C-001 (finding H-02: CMS does keep older copies), C-002 and C-003.
+> The text above is unchanged.

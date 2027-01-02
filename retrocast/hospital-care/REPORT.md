@@ -9,6 +9,13 @@ published anyway, with the autopsy, because that is the rule we set before we kn
 **Hostile review:** [HOSTILE-REVIEW-v1.md](HOSTILE-REVIEW-v1.md) — 6/6 items zeroed, 5 findings
 **Evidence bundle:** [`results/v1/`](results/v1/) · machine-readable [`scorecard.json`](results/v1/scorecard.json)
 
+> **Corrections, 2027-01-01. No result, pass mark or registration changes.** CMS does keep dated
+> copies of these files back to 2019, so the claims in §5 about history that "will exist nowhere
+> else" are wrong ([C-001](../../CORRECTIONS.md)). A required second run was left out of this report;
+> its recall was 0.5003, above the 0.50 mark, though it still failed overall
+> ([C-002](../../CORRECTIONS.md)). Several explanations below are stronger than the evidence
+> ([C-003](../../CORRECTIONS.md)). On prior work, see [C-008](../../CORRECTIONS.md).
+
 ---
 
 ## 1. What was tested
@@ -103,6 +110,11 @@ That is what caps the study at 40 train weeks and 27 test weeks. **The archive i
 deficiency vintage collected from 2026-07-28 onward preserves label history CMS will later drop out
 of its own retention window — history that will exist nowhere else. A v2 run in a year will have
 more of it than anyone, including CMS, can reconstruct.
+
+> **Correction, 2027-01-01 ([C-001](../../CORRECTIONS.md)).** The paragraph above is wrong. CMS
+> publishes [dated archives](https://data.cms.gov/provider-data/archived-data/nursing-homes) of its
+> nursing-home files back to January 2019. Older versions could have been used for this test, and a
+> second version would not need to wait for our collection.
 
 ## 6. As-known-then: the control with no NHTSA analogue
 

@@ -186,3 +186,8 @@ number is unchanged and the conclusion is if anything understated by it.)*
 The publication gate does not open. The autopsy is logged in
 [`../DEAD-REGISTRATIONS.md`](../DEAD-REGISTRATIONS.md), and a v2 requires a new pre-registration
 with the disclosure the doctrine mandates.
+
+---
+
+> **Note added 2027-01-01.** Parts of this file are corrected in [CORRECTIONS.md](../../CORRECTIONS.md): C-004 and C-005 (finding F-3).
+> The text above is unchanged.
