@@ -593,6 +593,13 @@ def test_a_paused_state_says_partial_coverage_on_its_pages(tmp_path):
     for p in ("warn.html", os.path.join("warn", "TX.html")):
         h = open(os.path.join(out2, p), encoding="utf-8").read()
         assert "Partial coverage" in h and "WA" in h, p
+    # a state on hold is not collected either, alone or next to a paused one
+    for rec, want in (({"held_states": ["CA"]}, ("CA",)),
+                      ({"held_states": ["CA"], "paused_states": ["WA"]}, ("CA", "WA"))):
+        json.dump({"collectors": {"warn": {"last_success": utcnow_iso(), **rec}}},
+                  open(os.path.join(hdir, "warn.json"), "w", encoding="utf-8"))
+        banner = build.health_banner(root, "warn")
+        assert banner and "Partial coverage" in banner and all(st in banner for st in want), rec
 
 
 def test_warn_page_counts_only_states_it_actually_archived(tmp_path):

@@ -27,6 +27,9 @@
 
 ---
 
+> **W-007d is `done` (2027-01-01), see the buildlog. Do not redo the item below.** What comes next is
+> the operator's choice; no new work order has been drafted here.
+
 ## Item W-007d — a recovery must be able to reach committed state (`_collector.yml`)
 
 **You are a WORKER session. Model check:** Phase 4 implementation = Opus-class session. If you are not, STOP and say so.

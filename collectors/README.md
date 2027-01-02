@@ -13,6 +13,8 @@ Each collector continuously snapshots a perishable public corpus into immutable 
 ## Collection etiquette (covenant, MUST — SPEC-01 §4)
 Rate-limited/jittered, sequential per host, honest stable User-Agent. **Never circumvent technical controls** (no IP rotation, CAPTCHA-solving, bot-detection evasion, account creation, or ToS acceptance). **The 403 ladder:** serves normally → Actions; generically datacenter-403s but serves home connections → operator box at identical politeness (log it); blocks/challenges *this* collector → **STOP + gate item**. Never escalate past the operator box autonomously.
 
+**Read the terms first.** Step (b) is only for a source that refuses data-centre addresses, never for one whose terms of use refuse automated tools: that is a STOP and a gate. **On hold now:** WARN `CA` (`on_hold` in `seed_warn.json`, gate `GATE-20270101-warn-ca-terms-of-use`). It is never requested, and every run lists it under `held_states`.
+
 ## Do-not-collect enforcement
 Collectors for the registered sources (OBSERVATORY.md register; `ci/do_not_collect.txt`) **must not exist** — `ci/covenant_guard.py` fails CI if one references a banned source. Revival = gate item + fresh operator sign-off.
 

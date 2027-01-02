@@ -1,12 +1,13 @@
 {
-  "_doc": "C2 WARN Watch seed — tranche 1, top-10 states by layoff volume (SPEC-01 C2). PRIMARY STATE SOURCES ONLY (aggregators are cross-checks, never sources — covenant). Each entry re-verified live with the collector's own http_get (DEFAULT_UA, HTTP 200) on 2026-07-28 (W-004). Cadence: daily, over-scheduled 2x/day (collect-warn.yml). Covenant: honest UA, one polite request per state per day, no auth/ToS/CAPTCHA surface, robots checked at onboarding. Formats are heterogeneous: raw is ALWAYS stored; `format` drives a best-effort notice-count in the manifest (parse completeness is per-state metadata, not a gate). Expansion to the remaining ~39 states is a gate item (new-source onboarding, SPEC-04). Deferred this tranche (walled/sourceless — see QUEUE gate warn-tranche1-walled-sources): OH (CMS serves 404 to non-browser fetches — needs a headless render), GA (no public list; employer-submission form only — needs open-records), NY current data (Tableau Public dashboard — the retired HTML table below is archived meanwhile).",
+  "_doc": "C2 WARN Watch seed — tranche 1, top-10 states by layoff volume (SPEC-01 C2). PRIMARY STATE SOURCES ONLY (aggregators are cross-checks, never sources — covenant). Each entry re-verified live with the collector's own http_get (DEFAULT_UA, HTTP 200) on 2026-07-28 (W-004). Cadence: daily, over-scheduled 2x/day (collect-warn.yml). Covenant: honest UA, one polite pass per state per firing, no auth/ToS/CAPTCHA surface, robots checked at onboarding. Formats are heterogeneous: raw is ALWAYS stored; `format` drives a best-effort notice-count in the manifest (parse completeness is per-state metadata, not a gate). Expansion to the remaining ~39 states is a gate item (new-source onboarding, SPEC-04). Deferred this tranche (walled/sourceless — see QUEUE gate warn-tranche1-walled-sources): OH (CMS serves 404 to non-browser fetches — needs a headless render), GA (no public list; employer-submission form only — needs open-records), NY current data (Tableau Public dashboard — the retired HTML table below is archived meanwhile).",
   "states": [
     {
       "state": "CA", "agency": "California EDD", "format": "xlsx",
+      "on_hold": "GATE-20270101-warn-ca-terms-of-use",
       "data_url": "https://edd.ca.gov/siteassets/files/jobs_and_training/warn/warn_report1.xlsx",
       "key_columns": ["Company", "Address", "County/Parish", "No. of Employees", "Layoff/Closure", "Notice/Effective dates"],
       "verified": "2026-07-28", "robots_note": "edd.ca.gov robots: /siteassets/ not disallowed",
-      "notes": "Live 'Detailed WARN Report' workbook, updated Tue+Thu. County-aggregated rows; dates are Excel serials."
+      "notes": "Live 'Detailed WARN Report' workbook, updated Tue+Thu. County-aggregated rows; dates are Excel serials. ON HOLD 2027-01-01, never request it: EDD's Conditions of Use (dated February 26, 2025) do not allow bots or other automated tools to scrape data unless explicitly allowed, and since 2026-12-07 its CDN has refused the collector. The gate named in on_hold decides."
     },
     {
       "state": "NY", "agency": "New York State DOL", "format": "html",
@@ -32,10 +33,10 @@
     {
       "state": "IL", "agency": "Illinois DCEO / workNet", "format": "xlsx",
       "landing_url": "https://www.illinoisworknet.com/LayoffRecovery/Pages/ArchivedWARNReports.aspx",
-      "link_regex": "SourceUrl=(https://www\\.illinoisworknet\\.com/DownloadPrint/[A-Za-z]+\\d{4}MonthlyWARNReport\\.xlsx)",
+      "link_regex": "SourceUrl=((?:https://www\\.illinoisworknet\\.com)?/DownloadPrint/[^\"'&<>\\s]+\\.xlsx)",
       "key_columns": ["COMPANY NAME", "CITY, STATE, ZIP", "LOCAL WORKFORCE AREA", "TYPE OF EVENT", "FIRST LAYOFF DATE", "COUNTY", "COMPANY NAICS"],
       "verified": "2026-07-28", "robots_note": "FETCHED HOST IS www.illinoisworknet.com, not dceo.illinois.gov (corrected 2026-07-28, W-005c/F11). Re-verified with the collector's own http_get: www.illinoisworknet.com/robots.txt returns HTTP 404 (SharePoint 'File Not Found') — no robots.txt exists, so nothing is disallowed. The landing page and the monthly DownloadPrint xlsx are public, no auth and no ToS wall; one landing resolve + one data fetch per firing.",
-      "notes": "Monthly XLSX, one row per notice. Archive index lists reports newest-first; the regex resolves the current month's direct DownloadPrint URL (verified -> June2026, 408 rows)."
+      "notes": "Monthly XLSX, one row per notice. Archive index lists reports newest-first; the regex takes the FIRST DownloadPrint .xlsx whatever its filename, absolute or site-relative. It used to require one filename style; IL changes style month to month, so June (final), July, August, September and November 2026 were skipped while the job stayed green on an older month (fixed 2027-01-01)."
     },
     {
       "state": "NJ", "agency": "New Jersey DOL & Workforce Development", "format": "xlsx",
@@ -54,9 +55,10 @@
     {
       "state": "FL", "agency": "FloridaCommerce / Rapid Response", "format": "html",
       "data_url": "https://reactwarn.floridajobs.org/WarnList/Records?year={year}",
+      "page_param": "page",
       "key_columns": ["Company Name", "State Notification Date", "Layoff Date", "Employees Affected", "Industry"],
       "verified": "2026-07-28", "robots_note": "reactwarn.floridajobs.org has no robots.txt (nothing disallowed)",
-      "notes": "Official ReactWARN app; one HTML table per year. {year} is substituted with the current UTC year each run (so it rolls over automatically in January)."
+      "notes": "Official ReactWARN app; one HTML table per year, 100 notices per page, newest first. {year} is substituted with the current UTC year each run. Pages 2+ are read through the source's own page links, and the previous year is still read through March (late and amended notices); those go to raw/warn/FL-<year>[-p<n>]/."
     },
     {
       "state": "MD", "agency": "Maryland DLLR", "format": "html",
@@ -70,7 +72,7 @@
       "data_url": "https://dwd.wisconsin.gov/dislocatedworker/warn/",
       "key_columns": ["Company", "Notice date", "Affected", "Location"],
       "verified": "2026-07-28", "robots_note": "dwd.wisconsin.gov serves the WARN page publicly",
-      "notes": "Notices are a per-notice link list (not a <td> table) so the best-effort row count is 0; the raw page (company names + dates in the link text) is archived."
+      "notes": "CORRECTED 2027-01-01: every copy from 2026-07-28 to 2026-11-10 is an empty shell (the notices were loaded by script) and holds no notice. The state changed the page; copies from 2026-11-11T22:55Z on carry the full table."
     }
   ]
 }

@@ -89,11 +89,17 @@ jobs:
           if [ -z "${name}" ]; then echo "::error::no state filename for entry='${ENTRY}'"; exit 1; fi
           f="ops/state/health/${name}.json"
           action=$(jq -r ".collectors[\"${name}\"].last_action // \"update\"" "$f" 2>/dev/null || echo update)
-          # Dedupe firing: the committed baseline (last_hash) is unchanged, so a timestamp-only diff
-          # is not worth a commit — skip it. Only real state changes (stored/quarantined/paused) get
-          # persisted; this keeps over-scheduled collectors from spamming main and makes the monthly
-          # keepalive genuinely load-bearing through all-stable stretches.
-          if [ "${action}" = "unchanged" ]; then echo "unchanged — baseline already committed"; exit 0; fi
+          # A dedupe firing whose record differs from the committed one only in timestamps is not
+          # worth a commit: that keeps over-scheduled collectors from spamming main and makes the
+          # monthly keepalive genuinely load-bearing through all-stable stretches. But `unchanged`
+          # alone does not prove that (W-007d): a collector that just RECOVERED also reports it, and
+          # skipping on the word left main saying "quarantined" forever. Compare the records, and
+          # commit on any doubt — only an explicit "skip" skips.
+          if [ "${action}" = "unchanged" ]; then
+            verdict=$(python -m opscore.statediff "$f" || echo commit)
+            if [ "${verdict}" = "skip" ]; then echo "unchanged — baseline already committed"; exit 0; fi
+            echo "unchanged, but the committed record is out of date — committing the recovery"
+          fi
           if [ -z "$(git status --porcelain -- "$f")" ]; then
             echo "no state diff for ${name}"; exit 0
           fi
@@ -104,9 +110,12 @@ jobs:
           git commit -q -m "state(${name}): ${action} ${h} [skip ci]"
           # per-collector files never conflict; a rejected push means another collector pushed
           # concurrently -> rebase (clean replay, distinct file) and retry. Loud-fail after 2 retries.
+          # State goes to the branch this run was started from. Scheduled runs are always main; a
+          # test dispatch from another branch must never push that branch's commits onto main.
+          branch="${GITHUB_REF_NAME:?}"
           for attempt in 1 2 3; do
-            if git push origin HEAD:main 2>/dev/null; then echo "state pushed (try ${attempt})"; exit 0; fi
+            if git push origin "HEAD:refs/heads/${branch}" 2>/dev/null; then echo "state pushed (try ${attempt})"; exit 0; fi
             echo "push rejected; rebase+retry (${attempt})"
-            git pull --rebase --autostash origin main || { echo "rebase failed"; exit 1; }
+            git pull --rebase --autostash origin "${branch}" || { echo "rebase failed"; exit 1; }
           done
           echo "state push failed after retries"; exit 1

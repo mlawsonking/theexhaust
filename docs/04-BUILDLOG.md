@@ -850,3 +850,87 @@ decision was not pre-empted: `site.yml` still has no cron and still defaults to 
 with its pre-fix wording inline, and no result, bar, or metric moved anywhere in the repo.
 BUILD-04 acceptance is the orchestrator's, as is the independent adversarial-review pass over these
 fixes. Next worker: see `ops/state/NEXT.md`.
+
+---
+
+## 2027-01-01 — Collection repairs (operator-ordered: W-007d + four faults) — `done`, pending merge
+
+Ordered directly by the operator as one repair session, outside the one-item rule. Repairs only: no
+new source, nothing published, no archived object changed or removed.
+
+### What was broken, and the evidence
+
+| Fault | Cause | Fix |
+|---|---|---|
+| WARN **CA** dark since 2026-12-07, paused 12-09 | EDD's CDN answers GitHub-hosted runners with 403 "Request blocked" (re-tested 2027-01-02, run 53229048660), while an ordinary connection got 200. But EDD's Conditions of Use, dated February 26, 2025, do not allow "bots, spiders or other automated tools to scrape data" unless explicitly allowed. Onboarding had read robots.txt only | **Not repaired, switched off**: `on_hold` in `seed_warn.json`, never requested, listed in `held_states` on every run, operator gate `GATE-20270101-warn-ca-terms-of-use`. An operator-PC route was built first and then removed: it would have gone round a refusal |
+| `collect-warn` failed 2027-01-01 13:04Z | FL's page is per calendar year; the empty 2027 page was judged against 2026's median of 101 rows -> `extreme`. It would have kept failing until the year filled up | A `{year}` source starts a new baseline each year; a collapse within a year still alarms |
+| `collect-warn` failed three times in December (12-07 15:59Z, 12-08 05:18Z, 12-09 02:00Z) | The CA 403s. The third one paused CA, and every later run was green | as CA, plus: a paused state now withholds the heartbeat (warn and ats-boards) |
+| False "theexhaust is DOWN" mail | One check with a 1-day period and about 1 h grace, pinged only by the Mon/Thu `nhtsa-recalls`; the other 7 `HC_*` secrets were never set | `healthchecks_setup.py` ready to run: hidden key prompt, read-back check, `--retire` pauses the old check, but only once its replacement is up and has a notification channel. Grace floor 36 h (SPEC-03 §1): replaying the run history, the planned 12 h and 18 h would have sent 15 and 6 alarms, 36 h sends 0 and 1, the one being the CA failure |
+| **W-007d** recovery never reached `main` | the persist step skipped on the word `unchanged` | `opscore/statediff.py` compares the records without timestamps; any doubt commits. State is pushed to the branch the run came from, so a test dispatch cannot push to `main` |
+| WARN **IL** skipped five monthly reports while green | `link_regex` accepted one filename style; IL changes it month to month. On 08-05 it even went back from June to May | first DownloadPrint `.xlsx`, any name, absolute or relative |
+| WARN **FL** saved page 1 of 3 only, and dropped the old year at midnight UTC on 01-01 | never paged; `{year}` rolled over | follows the source's page links; reads the previous year through March |
+
+**W-007d proof in Actions** (branch `test/repair-proof-state`, fdic-failures pretended quarantined):
+run 53229505664 reported `unchanged` and **committed** the recovery (8311814); run 53229614770, a pure
+dedupe, **committed nothing**; `main` did not move.
+
+### Recovered into the archive (append-only)
+
+- CA: `raw/warn/CA/2027/01/02/0127-ed417624987b.xlsx`, 679 detail rows against 639 on 12-04: 40 new
+  notices, 2 revised. **Fetched from the operator PC before anyone had read EDD's terms; it should have
+  waited for the gate.** It stays, because nothing is deleted from the archive. Whether it may be used
+  is part of the gate. Its own title says it covers 07/01/26 to 12/28/2026.
+- IL: July, August, September 2026 under `raw/warn/IL-2026-<mm>/` (420, 579, 630 rows). June was
+  already archived. November is fetched by the first run after the merge, as are FL 2026 pages 1 to 3.
+
+### Not recoverable
+
+- CA: the versions the state published between 12-07 and 12-28. A notice added and then withdrawn
+  inside that window, or the earlier wording of a revised one, is gone. Same for IL's first versions
+  of the August report (replaced 12-22).
+
+### Checked and sound
+
+cms-pbj failed 24 runs from 10-06 to 12-25 (CMS changed its catalog; fixed by PR 1, first good run
+12-29). **Nothing was lost**: a HEAD on all 38 releases matches the recorded Last-Modified for all 27
+archived ones. cms-deficiencies has every month Jun to Nov. cpsc, fdic, nhtsa-recalls and
+nhtsa-complaints have no failed run and no odd row count. All 1,000+ stored WARN payloads were opened:
+no block page sits in `raw/`, no stored object is zero bytes, every data day has a manifest.
+
+**No October outage.** GitHub's run list shows nothing between 2026-10-01 16:22Z and 10-03 14:17Z, and a
+first version of this entry read that as an outage. The list is incomplete: ats-boards stored 5 times
+and warn 4 times in that window, on schedule (archive timestamps and state commits). It is the only
+such hole since 07-30. Whether cpsc-recalls and cms-pbj ran on 10-02 cannot be told: neither stored
+anything, and an unchanged run left no commit then. Found by another session, confirmed here.
+
+### Saved but empty: Wisconsin, 2026-07-28 to 2026-11-10
+
+Every WI copy in that period is a page shell with no notice in it: the list was loaded by script. The
+state changed its page, and copies from 2026-11-11 22:55Z carry the full table (90 or more rows, so a
+return to the shell would now alarm). The current page lists every 2026 notice from January on. What is
+lost is the history inside the gap: withdrawn notices and earlier wording. Found by another session,
+confirmed here. MD, NY, PA and WA carry notices in every copy.
+
+### Review
+
+Two reviewers who did not write the fixes read them. The serious finding: `--retire` could pause the
+only working alarm before its replacement could raise one. It now waits until the replacement is up
+and has a channel. They also found that a paused unit of a closed year dropped out of `paused_states`
+after March; the list is now built from the records. One finding is left as it was before this change:
+if `main` already holds a newer copy of the same collector's state file, the persist step's rebase
+conflicts and the step fails loudly, losing that one record.
+
+### Left open (not small, or not a repair)
+
+- **WA** lists about 15 notices per page over 10+ pages by form postback; only page 1 is saved. A new
+  notice is caught; amendments to older ones are not.
+- **NY** is the retired, frozen table, still stored on every run because the page markup changes.
+- **PA** parses as 0 rows (div layout), so its volume alarm cannot fire. The raw page is complete.
+- **MD** served a Cloudflare "Just a moment" challenge on 2026-09-23 and 09-24, then recovered. If it
+  returns, that is ladder step (c): stop and gate.
+- **ats-boards** watches 3 boards, one of which (`lever/leverdemo`) is Lever's demo account.
+- 11 legacy cms-pbj quarters (2017Q1 to 2020Q3) are still in `quarantine/` on their old header names.
+- **Terms of use** were never read for the other WARN states; the seed records robots.txt only. CA shows
+  why that is not enough.
+- Nobody runs `opscore.weekly` (⚑ #213), so the CA gate that should have been filed in December never was.
+- R2 holds 11.28 GB, over the 10 GB free allowance; `BUDGET.json` still says 2.18.
