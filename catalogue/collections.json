@@ -5,7 +5,7 @@
     {"id": "nhtsa-complaints", "group": "US government files", "title": "Vehicle safety complaints (NHTSA)", "health": "nhtsa-complaints",
      "copy_terms": "not-cleared",
      "about": "The full file of complaints drivers sent to the US road-safety agency, saved whole each time.",
-     "gaps": ["The file holds vehicle numbers, home towns and free text written by drivers. We do not repackage it. Get the current file from NHTSA."]},
+     "gaps": ["The file holds vehicle numbers, home towns and free text written by drivers. Get the current file from NHTSA, which publishes it. Our saved copy is in the public archive, but we give no link here."]},
     {"id": "nhtsa-recalls", "group": "US government files", "title": "Vehicle recalls (NHTSA)", "health": "nhtsa-recalls",
      "copy_terms": "not-cleared",
      "about": "The agency's file of vehicle recalls from 2010 on.", "gaps": []},
