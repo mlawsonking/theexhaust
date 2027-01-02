@@ -425,6 +425,43 @@ def test_a_vanish_and_return_is_shown_to_the_reviewer():
     assert c["event"] == "missing" and not c["counted"]
 
 
+# ------------------------------------------------------------------ second round of the same check
+def test_second_round_too_high():
+    plain_ = md(FILL + [m("Acme, Inc.")])
+    for name in ("Acme, Inc. *Withdrawal from California*", "Acme, Inc.<br>*Cancellation of the Amazon contract*"):
+        assert "rescinded" not in heads(study([plain_, md(FILL + [m(name)])])), name
+    for old, new in (("Acme, Inc. (Fresno)", "Acme (Fresno)"), ("Acme Inc. dba Bolt", "Acme LLC dba Bolt")):
+        assert not heads(study([md(FILL + [m(old)]), md(FILL + [m(new, 77)])])), old
+    assert rd.dates("9/1/26 - 9/15/26") == rd.dates("9/1/26 - 9/15") and rd.dates("12/20/26-1/5")[1] == "2027-01-05"
+    full = [p("Acme")] + [p(f"Plant {i}", first=f"{i} Elm") for i in range(8)]
+    for label, want in (("UPDATED", "amended"), ("RESCINDED", "rescinded")):
+        extra = (f"Acme - {label}", p("", n="44")[1][1:])            # no address
+        pages = [pa({(2026, "June"): full}), pa({(2026, "June"): full + [extra]})]
+        assert heads(study(pages, "PA")) == {want: 1}
+        assert "removed" not in heads(study(pages + [pages[0]], "PA"))
+    lone = ("Nova - UPDATED", p("", n="44")[1])
+    s = study([pa({(2026, "June"): x}) for x in (full, full + [lone], full)], "PA")
+    assert not heads(s), "a labelled entry nobody can place"
+
+
+def test_second_round_too_low():
+    a = md(FILL + [m("Acme")])
+    for name in ("Acme - Rescinded September 9, 2026", "Acme (Rescinded September 9, 2026)", "Acme RESCINDED 9/9/26",
+                 "Acme<br>* Rescinded September 9, 2026", "Acme<br>* This notice has been rescinded"):
+        assert heads(study([a, md(FILL + [m(name)])])) == {"rescinded": 1}, name
+    s = study([a, md(FILL + [m("Acme<br>* Call the county office.")])])
+    assert not heads(s) and len(s.cases) == 1 and "note changed" in about(s, "Acme")["events"]
+    rows = [ACME, ACME[:6] + ["99"] + ACME[7:]]                      # same identity, different head count
+    whole = ca(rows)
+    body = [["Kern", str(46100 + i), "46113", "46200", f"Plant {i}", "Layoff Permanent", str(i + 5), f"{i} Elm St",
+             "Retail"] for i in range(8)] + rows
+    narrow = xlsx({"Detailed WARN Report ": [["WARN Report"]] + [r[:5] + r[6:] for r in [CA_HEAD] + body]})
+    s = study([whole, narrow, ca([ACME, ACME[:6] + ["98"] + ACME[7:]])], "CA")
+    assert heads(s) == {"amended": 1}, "a missing type column must not muddle the two notices"
+    raw = pa({(2026, "June"): [p("Acme"), p("Bolt")]}).replace(b"<p>", b"<!-- # AFFECTED: 5 --><p>")
+    assert rd.entry_test("PA", [raw])[0][0]
+
+
 def test_case_ids_follow_the_written_recipe():
     import hashlib
     [c] = study([md(FILL + [m("Acme")]), md(FILL)]).cases

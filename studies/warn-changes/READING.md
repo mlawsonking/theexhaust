@@ -10,15 +10,17 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
   not counted.
 - A head-count cell is compared by the whole numbers in it. Wisconsin's bracketed change figure is ignored.
 - A date cell is compared by the different dates in it. Their order, and a date written twice, do not
-  matter. `12/1-12/15/26` is read as two dates. Other text in the cell matters only if it holds digits.
+  matter. `12/1-12/15/26` and `12/1/26-12/15` are read as two dates. Other text in the cell matters only if it holds digits.
 - Lines under an employer name that start with `*` are notes, not part of the name.
 
 **Pairing**
 - A notice caught once in an unclear group stays unclear to the end and is never counted.
 - A near match needs at least one filled detail field, and the same marks and update number.
 - A row that lost its notice date or other cells is still a notice. Blank rows, totals and footnotes are not.
-- An update row is tied to a notice only if the employer and the place both match.
-- Legal endings are taken only from the end of a name.
+- An update row, or a separate entry labelled updated or rescinded, is tied to a notice only if the
+  employer and the place both match. If the entry gives no place, the employer alone must match exactly one
+  notice. A labelled entry that cannot be tied is unclear and never counted.
+- Legal endings such as Inc. are ignored wherever they stand in a name, except as its first word.
 - A changed notice date counts as an amendment in California, Maryland and Wisconsin. New Jersey's
   year and month posted and Pennsylvania's heading say where a notice is filed, not its date, so a
   change there is reported as a text correction.
@@ -40,7 +42,9 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
 - Notices lost from an unclear group count toward the size of a bulk drop.
 - A rescission row adds nothing if the notice already carried the mark.
 - A mark is a word such as RESCINDED or UPDATED standing alone, in brackets, between stars or after a
-  dash, with at most a date, a number or a few plain words. "Acme (Withdrawal from California)" is a name.
+  dash. Only a date, a number or a few fixed words ("notice", "on", "as of", "by the company") may follow.
+  "Acme (Withdrawal from California)" is a name. An UPDATED mark between stars may have any words after it.
+- A changed note beside an employer name is shown to the reviewer but never counted.
 - Our fetching code is treated as changing for 24 hours after any commit to it. That covers every step
   from the first copies until 2026-07-31.
 - An update row that disappears while its notice stays is a reversal.
@@ -68,5 +72,9 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
 ## Independent check
 
 On 2027-01-01 an AI reviewer that had not written the code ran about 60 invented histories through it and
-found ten faults. Seven would have counted changes that no state made. All ten are fixed and are now
-tests. No real copies were compared.
+found ten faults, seven of which would have counted changes that no state made. A second round of about 40
+found eight more in and around the fixes, four of that kind. All are fixed and are now tests. No real
+copies were compared.
+
+One known limit: a removal stays unverified if the employer's name still appears somewhere else in the
+newer copy, such as on another sheet. That can only make the count lower.

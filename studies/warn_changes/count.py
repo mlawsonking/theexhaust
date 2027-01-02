@@ -65,10 +65,16 @@ def choose(copies):
 
 
 # ------------------------------------------------------------------ section 5: pairing
-def _near(a, b):
-    if a.update_no != b.update_no or a.details != b.details or a.marks != b.marks:
+def _shared(rows):
+    """Section 7: a column one copy lacks is left out. -> a function giving the details all rows have."""
+    gone = {f for r in rows for f, v in r.details if v == rd.ABSENT}
+    return lambda r: tuple((f, v) for f, v in r.details if f not in gone)
+
+
+def _near(a, b, details):
+    if a.update_no != b.update_no or details(a) != details(b) or a.marks != b.marks:
         return False
-    if not any(v is not None for _, v in a.details):
+    if not any(v is not None for _, v in details(a)):
         return False                  # two rows with no details at all prove nothing
     return sum(x != y for x, y in zip(a.identity, b.identity)) == 1
 
@@ -77,14 +83,16 @@ def pair(old, new):
     """-> (pairs [(i, j, how)], unclear [(is, js)], left_old, left_new, twins). Indexes into the two lists.
     `twins` are left-over old rows whose identical double did pair: dropped duplicates."""
     pairs, unclear = [], []
+    details = _shared(old + new)
+    same = lambda r: (r.identity, details(r), r.marks, r.update_no)
     by = defaultdict(list)
     for j, r in enumerate(new):
-        by[r.same].append(j)
+        by[same(r)].append(j)
     left_old, matched = [], set()
     for i, r in enumerate(old):
-        if by[r.same]:
-            pairs.append((i, by[r.same].pop(0), "identical"))
-            matched.add(r.same)
+        if by[same(r)]:
+            pairs.append((i, by[same(r)].pop(0), "identical"))
+            matched.add(same(r))
         else:
             left_old.append(i)
     left_new = sorted(j for js in by.values() for j in js)
@@ -103,13 +111,13 @@ def pair(old, new):
     used_n = {j for _, j, _ in pairs} | {j for _, b in unclear for j in b}
     left_old = [i for i in left_old if i not in used_o]
     left_new = [j for j in left_new if j not in used_n]
-    twins = {i for i in left_old if old[i].same in matched}
+    twins = {i for i in left_old if same(old[i]) in matched}
     a_to, b_to = defaultdict(list), defaultdict(list)
     for i in left_old:
         if i in twins:
             continue
         for j in left_new:
-            if _near(old[i], new[j]):
+            if _near(old[i], new[j], details):
                 a_to[i].append(j)
                 b_to[j].append(i)
     for i, js in a_to.items():
@@ -293,25 +301,25 @@ class Study:
     def _judge(self):
         ties = defaultdict(list)
         for t in self.tracks:
-            if t.born and (t.row.is_update or t.seen[0][1].update_no):
+            if t.born:
                 self._tie(t, ties)
         for n, t in enumerate(self.tracks):
             self.out[n] = self._one(t, ties[id(t)])
 
     def _tie(self, u, ties):
         first = u.seen[0][1]
-        if not (first.update_no or first.is_update):
+        if not (first.update_no or first.is_update or first.is_rescinded):
             return
         known = [t for t in self.tracks if t is not u and t.born < u.born and not t.is_update]
         who = rd.employer_key(first.company)
         place = first.identity[1]
         same = [t for t in known if rd.employer_key(t.row.company) == who]
-        near = [t for t in same if t.row.identity[1] == place]
+        near = [t for t in same if t.row.identity[1] == place] if not rd.is_blank(place[1]) else same
         if len(near) == 1:
             u.update_of = near[0]
             ties[id(near[0])].append(u)
         else:
-            u.flags.add("untied")
+            u.flags |= {"untied", "unclear"}       # a labelled entry we cannot place is never counted
 
     def _field(self, t, f):
         """-> (outcome, step) for one counted field, and every step at which it changed."""
@@ -391,6 +399,10 @@ class Study:
             elif a.marks != b.marks:
                 ev.add("label only")
                 by_step[i].append(("label", "", ""))
+            elif any(rd.words(a.cell(f)) != rd.words(b.cell(f)) for f in ("company", "note")) and (
+                    a.company.casefold() == b.company.casefold()):
+                ev.add("note changed")             # shown to the reviewer, never counted
+                by_step[i].append(("note", "", ""))
             date_f = rd.DATE_FIELD.get(self.state)
             wrong = [f for (f, x), (_, y) in zip(a.identity, b.identity) if x != y and f != date_f]
             if wrong:

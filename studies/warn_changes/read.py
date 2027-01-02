@@ -68,9 +68,13 @@ def _one_date(m):
     return _ymd(y, next(i for n, i in MONTHS.items() if n.startswith(mon[:3])), d)
 
 
-def _short(md, full):
-    """`12/1` in `12/1-12/15/26`: the year comes from the next full date in the cell."""
+def _short(md, full, before):
+    """`12/1` in `12/1-12/15/26`, or `12/15` in `12/1/26-12/15`: the year comes from the next full date
+    in the cell, or else from the one before."""
     mo, d = md.split("/")
+    if not full:
+        got = [x for x in (_ymd(y, mo, d) for y in (int(before[:4]), int(before[:4]) + 1)) if x and x >= before]
+        return got[0] if got else None
     for y in (int(full[:4]), int(full[:4]) - 1):
         got = _ymd(y, mo, d)
         if got and got <= full:
@@ -92,7 +96,8 @@ def dates(s, serial=False):
     for k, m in enumerate(hits):
         if m["short"]:
             full = next((x for x in map(_one_date, (h for h in hits[k + 1:] if not h["short"])) if x), None)
-            d = _short(m["short"], full) if full else None
+            prior = found[-1] if found else None
+            d = _short(m["short"], full, prior) if full or prior else None
         else:
             d = _one_date(m)
         if d:
@@ -125,15 +130,18 @@ RESCIND = r"(?:rescind(?:ed|ing)?|rescission|cancel+ed|cancellation|withdrawn|wi
 UPDATE = r"(?:updated?|amend(?:ed|ment)|revis(?:ed|ion)|correct(?:ed|ion)|supplement(?:al)?)"
 _MARK = f"(?:{RESCIND}|{UPDATE})"
 # What may follow a mark and still be part of it: a number, a date, or a few plain words.
-_TAIL = r"(?:\s*(?:#\s*\d+|\d[\d/.-]*|notice|on|as of|by (?:the )?(?:company|employer)))*"
+_TAIL = (rf"(?:\s*(?:#\s*\d+|\d[\d/.-]*|{_MON}\s+\d{{1,2}}(?:st|nd|rd|th)?,?(?:\s+\d{{4}})?"
+         r"|notice|on|as of|by (?:the )?(?:company|employer))(?![a-z]))*")
+_LEAD = r"(?:(?:this\s+)?(?:warn\s+)?notice\s+(?:(?:has been|was|is)\s+)?)?"
 _MARKS = [re.compile(p, re.I) for p in (
-    rf"\*+\s*(?:notice\s+)?({_MARK}\b[^*\n]*)\*+",                       # *RESCINDED*  **UPDATED TO REVISE ...**
-    rf"[(\[]+\s*\*?(?:notice\s+)?({_MARK}{_TAIL})\s*\*?[)\]]+",           # (UPDATED 3/1/26)
-    rf"(?m)^\s*\*+\s*(?:notice\s+)?({_MARK}{_TAIL})\s*$",               # a line of its own: * Rescinded 9/9/26
+    rf"\*+\s*{_LEAD}({RESCIND}{_TAIL})\s*\*+",                          # *RESCINDED*
+    rf"\*+\s*{_LEAD}({UPDATE}\b[^*\n]*)\*+",                            # **UPDATED TO REVISE AFFECTED TOTAL**
+    rf"[(\[]+\s*\*?{_LEAD}({_MARK}{_TAIL})\s*\*?[)\]]+",           # (UPDATED 3/1/26)
+    rf"(?m)^\s*\*+\s*{_LEAD}({_MARK}{_TAIL})\s*$",               # a line of its own: * Rescinded 9/9/26
     rf"^\s*({_MARK}\s*#?\s*\d*)\s*[-:]\s*",                              # UPDATE 1 - Name
     rf"\s*[-:]\s*({_MARK}{_TAIL})\s*$",                                 # Name - UPDATED   Name - Rescinded 9/9/26
 )]
-_CAPS_TAIL = re.compile(r"\s(RESCINDED|CANCELL?ED|WITHDRAWN|UPDATED?|AMENDED|REVISED)\s*(\d*)\s*$")
+_CAPS_TAIL = re.compile(r"\s(RESCINDED|CANCELL?ED|WITHDRAWN|UPDATED?|AMENDED|REVISED)((?i:" + _TAIL + r"))\s*$")
 
 
 def take_marks(s):
@@ -153,16 +161,13 @@ def take_marks(s):
     return " ".join(s.split()), frozenset(marks)
 
 
-_LEGAL = re.compile(r"\s(incorporated|inc|llc|l l c|llp|l l p|lp|l p|ltd|limited|corporation|corp|company|co|"
-                    r"plc|pllc|na|n a)$")
+_LEGAL = re.compile(r"(?<=\s)(incorporated|inc|llc|l l c|llp|l l p|lp|l p|ltd|limited|corporation|corp|company|co|"
+                    r"plc|pllc|na|n a)\b")
 
 
 def employer_key(name) -> str:
     """The same name once case, punctuation and legal endings are taken off (section 6.3)."""
-    w = words(name)
-    while _LEGAL.search(w):
-        w = _LEGAL.sub("", w)
-    return w
+    return " ".join(_LEGAL.sub(" ", words(name)).split())
 
 
 ABSENT = ("no such column in this copy",)
@@ -553,7 +558,8 @@ _TAG = r"<(?:[^>\"']|\"[^\"]*\"|'[^']*')*>"
 
 def _pa_parts(raw):
     """(title, text up to the next title) for each entry title in the page source."""
-    t = re.sub(r"<(script|style)\b.*?</\1\s*>", " ", raw.decode("utf-8", "replace"), flags=re.S | re.I)
+    t = re.sub(r"<!--.*?-->", " ", raw.decode("utf-8", "replace"), flags=re.S)
+    t = re.sub(r"<(script|style)\b.*?</\1\s*>", " ", t, flags=re.S | re.I)
     for part in re.split(r'class="cmp-accordion__title"', t)[1:]:
         title, _, body = part.partition("</button>")
         body = re.split(r'<div[^>]*class="cmp-accordion__item"', body)[0]
@@ -584,7 +590,8 @@ def row_in(state, row_cells, rows) -> bool:
     name = squeeze(dict(row_cells)["company"])
     rest = [v for f, v in cells if f not in ("company", "note")]
     rx = re.compile(r"[^\d]{0,24}".join(map(re.escape, rest)) + (r"(?!\d)" if rest and rest[-1][-1].isdigit() else ""))
-    return any(title == name and rx.search(body) for title, body in rows)
+    note = squeeze(dict(row_cells).get("note", ""))
+    return any(title == name and rx.search(body) and note in body for title, body in rows)
 
 
 def second_count(state, raw) -> int:
