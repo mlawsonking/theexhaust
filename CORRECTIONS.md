@@ -30,8 +30,8 @@ when they were scored, and both still fail.
 
 - **Where:** `collectors/seed_warn.json` (Wisconsin note) and `docs/04-BUILDLOG.md`
 - **We said:** The stored page holds "company names + dates in the link text".
-- **What is true:** It did not. The page loaded its notices by script after opening, and we store only the page itself. Copies from 2026-07-28 up to 2026-11-11 contain no notices. Copies from 2026-11-11 22:55 UTC on do contain them. Wisconsin's notices for the earlier months are not in our archive.
-- **How we know:** We opened the first copy, one from 2026-10-11 and the last. The change date comes from a jump in stored file size.
+- **What is true:** It did not. The page loaded its notices by script after opening, and we store only the page itself. Copies from 2026-07-28 up to 2026-11-11 contain no notices. Copies from 2026-11-11 22:55 UTC on do contain them. Later copies list notices back to January 2026, so most of the earlier notices are probably there. What is lost is how the list looked in those months: any earlier wording, and anything taken down before 2026-11-11.
+- **How we know:** We opened the first copy, one from 2026-10-11 and the last. The change date comes from a jump in stored file size. A second AI session working on the collectors opened every Wisconsin copy and found the same.
 - **Effect on results:** None on either forecast. It limits what can be said about Wisconsin.
 
 ## C-005 · 2027-01-01 · Vehicle recalls: most positive weeks were outside the scored set
