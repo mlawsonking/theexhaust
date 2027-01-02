@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use this archive or these test results, please cite it as below."
+type: dataset
+title: "The Exhaust: dated copies of US public data files, and two forecasts that failed"
+abstract: >-
+  Dated, fingerprinted copies of some US government data files and state layoff-notice pages, saved
+  since July 2026, with two forecasting tests whose methods were recorded before scoring. One asked
+  whether nursing-home staffing could give early warning of harm citations; the other whether driver
+  complaints could give early warning of vehicle recalls. Both failed. Includes the methods, code,
+  scorecards, reports, corrections and a list of every archived file with its SHA-256.
+authors:
+  - name: "The Exhaust"
+repository-code: "https://github.com/mlawsonking/theexhaust"
+version: "draft-2027-01-01"
+date-released: "2027-01-01"
+keywords:
+  - public data
+  - data archive
+  - negative results
+  - nursing homes
+  - vehicle recalls

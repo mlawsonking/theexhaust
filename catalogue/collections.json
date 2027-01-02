@@ -1,5 +1,5 @@
 {
-  "_doc": "Hand-written facts about each collection: what it is, where it came from, what is missing. Counts, dates and sizes are NOT written here; the site works them out from index.csv. copy_terms: 'allowed' = the source's terms let others copy it (see deposit/TERMS.md); 'not-cleared' = they do not, or we could not tell.",
+  "_doc": "Hand-written facts about each collection: what it is, where it came from, what is missing. Counts, dates and sizes are NOT written here; the site works them out from index.csv. copy_terms: 'allowed' = the source's terms let others copy it; 'not-cleared' = they do not, we could not tell, or a question about them is open. Reasons: deposit/TERMS.md.",
   "public_base": "https://archive.theexhaust.org/",
   "collections": [
     {"id": "nhtsa-complaints", "group": "US government files", "title": "Vehicle safety complaints (NHTSA)", "health": "nhtsa-complaints",
@@ -7,7 +7,7 @@
      "about": "The full file of complaints drivers sent to the US road-safety agency, saved whole each time.",
      "gaps": ["The file holds vehicle numbers, home towns and free text written by drivers. We do not repackage it. Get the current file from NHTSA."]},
     {"id": "nhtsa-recalls", "group": "US government files", "title": "Vehicle recalls (NHTSA)", "health": "nhtsa-recalls",
-     "copy_terms": "allowed",
+     "copy_terms": "not-cleared",
      "about": "The agency's file of vehicle recalls from 2010 on.", "gaps": []},
     {"id": "cms-pbj", "group": "US government files", "title": "Nursing-home staffing by day (CMS)", "health": "cms-pbj",
      "copy_terms": "allowed",
@@ -25,7 +25,7 @@
      "copy_terms": "allowed",
      "about": "Banks that failed or needed assistance. Source: Federal Deposit Insurance Corporation.", "gaps": []},
     {"id": "warn/CA", "group": "State layoff-notice pages", "title": "California", "health": "warn:CA",
-     "copy_terms": "allowed",
+     "copy_terms": "not-cleared",
      "about": "The state's spreadsheet of layoff notices for the current reporting year.",
      "gaps": ["The state's server began refusing our collector in December 2026. Versions published between 2026-12-07 and the end of that month were not saved.",
               "One later copy was fetched by hand on 2027-01-02. Collection is on hold while a question about the state's conditions of use is decided."]},
