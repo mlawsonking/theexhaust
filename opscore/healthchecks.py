@@ -12,7 +12,7 @@ Design notes:
 - **Grace = 1.5 x the max gap between consecutive firings, never below 36 h** (SPEC-03 §1: "cadence
   x over-scheduling", "daily target -> 36 h grace"). The floor is measured, not guessed: replaying
   2026-07-30..2027-01-01 run history, the old 12 h (ats-boards) and 18 h (warn) windows would have
-  sent 16 and 7 alarms, nearly all ordinary GitHub cron drift; 36 h sends 1 and 2, every one real.
+  sent 15 and 6 alarms, mostly ordinary GitHub cron drift; 36 h sends 0 and 1, and that one was real.
   This tolerates exactly one skipped/drifted firing without a false alarm (GitHub cron drift is
   unbounded and skips silently — the whole point of over-scheduling) while still catching a true stop.
 - **Only create a check for a runner that is actually running.** A check for a not-yet-scheduled job

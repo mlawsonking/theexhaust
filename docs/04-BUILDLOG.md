@@ -865,7 +865,7 @@ new source, nothing published, no archived object changed or removed.
 | WARN **CA** dark since 2026-12-07, paused 12-09 | EDD's CDN answers GitHub-hosted runners with 403 "Request blocked" (re-tested 2027-01-02, run 53229048660), while an ordinary connection got 200. But EDD's Conditions of Use, dated February 26, 2025, do not allow "bots, spiders or other automated tools to scrape data" unless explicitly allowed. Onboarding had read robots.txt only | **Not repaired, switched off**: `on_hold` in `seed_warn.json`, never requested, listed in `held_states` on every run, operator gate `GATE-20270101-warn-ca-terms-of-use`. An operator-PC route was built first and then removed: it would have gone round a refusal |
 | `collect-warn` failed 2027-01-01 13:04Z | FL's page is per calendar year; the empty 2027 page was judged against 2026's median of 101 rows -> `extreme`. It would have kept failing until the year filled up | A `{year}` source starts a new baseline each year; a collapse within a year still alarms |
 | `collect-warn` failed three times in December (12-07 15:59Z, 12-08 05:18Z, 12-09 02:00Z) | The CA 403s. The third one paused CA, and every later run was green | as CA, plus: a paused state now withholds the heartbeat (warn and ats-boards) |
-| False "theexhaust is DOWN" mail | One check with a 1-day period and about 1 h grace, pinged only by the Mon/Thu `nhtsa-recalls`; the other 7 `HC_*` secrets were never set | `healthchecks_setup.py` ready to run: hidden key prompt, read-back check, `--retire` pauses the old check, but only once its replacement is up and has a notification channel. Grace floor 36 h (SPEC-03 §1): replaying the run history, the planned 12 h and 18 h would have sent 16 and 7 alarms, 36 h sends 1 and 2, all real |
+| False "theexhaust is DOWN" mail | One check with a 1-day period and about 1 h grace, pinged only by the Mon/Thu `nhtsa-recalls`; the other 7 `HC_*` secrets were never set | `healthchecks_setup.py` ready to run: hidden key prompt, read-back check, `--retire` pauses the old check, but only once its replacement is up and has a notification channel. Grace floor 36 h (SPEC-03 §1): replaying the run history, the planned 12 h and 18 h would have sent 15 and 6 alarms, 36 h sends 0 and 1, the one being the CA failure |
 | **W-007d** recovery never reached `main` | the persist step skipped on the word `unchanged` | `opscore/statediff.py` compares the records without timestamps; any doubt commits. State is pushed to the branch the run came from, so a test dispatch cannot push to `main` |
 | WARN **IL** skipped five monthly reports while green | `link_regex` accepted one filename style; IL changes it month to month. On 08-05 it even went back from June to May | first DownloadPrint `.xlsx`, any name, absolute or relative |
 | WARN **FL** saved page 1 of 3 only, and dropped the old year at midnight UTC on 01-01 | never paged; `{year}` rolled over | follows the source's page links; reads the previous year through March |
@@ -888,8 +888,6 @@ dedupe, **committed nothing**; `main` did not move.
 - CA: the versions the state published between 12-07 and 12-28. A notice added and then withdrawn
   inside that window, or the earlier wording of a revised one, is gone. Same for IL's first versions
   of the August report (replaced 12-22).
-- 2026-10-01 16:22Z to 10-03 14:17Z: GitHub started no scheduled run. ats-boards lost about 46 h of
-  daily-diff detail, warn 56 h; cpsc-recalls and cms-pbj skipped their 10-02 run.
 
 ### Checked and sound
 
@@ -898,6 +896,12 @@ cms-pbj failed 24 runs from 10-06 to 12-25 (CMS changed its catalog; fixed by PR
 archived ones. cms-deficiencies has every month Jun to Nov. cpsc, fdic, nhtsa-recalls and
 nhtsa-complaints have no failed run and no odd row count. All 1,000+ stored WARN payloads were opened:
 no block page sits in `raw/`, no stored object is zero bytes, every data day has a manifest.
+
+**No October outage.** GitHub's run list shows nothing between 2026-10-01 16:22Z and 10-03 14:17Z, and a
+first version of this entry read that as an outage. The list is incomplete: ats-boards stored 5 times
+and warn 4 times in that window, on schedule (archive timestamps and state commits). It is the only
+such hole since 07-30. Whether cpsc-recalls and cms-pbj ran on 10-02 cannot be told: neither stored
+anything, and an unchanged run left no commit then. Found by another session, confirmed here.
 
 ### Saved but empty: Wisconsin, 2026-07-28 to 2026-11-10
 
