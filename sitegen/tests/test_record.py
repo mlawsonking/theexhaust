@@ -21,7 +21,15 @@ def _copy_inputs(dst):
         shutil.copytree(os.path.join(ROOT, rel), os.path.join(dst, rel),
                         ignore=shutil.ignore_patterns("__pycache__", "*.py", "cases.csv", "lead_times.csv"))
     shutil.copy(os.path.join(ROOT, "CORRECTIONS.md"), dst)
+    os.makedirs(os.path.join(dst, "sitegen"))
+    shutil.copy(os.path.join(ROOT, *record.PINS.split("/")), os.path.join(dst, "sitegen"))
     return dst
+
+
+def _approve(root):
+    """What `python -m sitegen.record --approve` does, for a test that changes a pinned file on purpose."""
+    with open(os.path.join(root, *record.PINS.split("/")), "w", encoding="utf-8") as f:
+        json.dump(record.fingerprints(root), f)
 
 
 def _edit(root, rel, fn):
@@ -64,6 +72,14 @@ def test_a_record_build_removes_pages_left_by_the_layoff_site_and_the_reverse():
 
 def test_each_damaged_input_stops_the_build_and_leaves_the_old_site_alone():
     health = "ops/state/health/"
+    card = "retrocast/hospital-care/results/v1/scorecard.json"
+
+    def approved(hurt):
+        """The same damage after somebody wrongly approved it: the deeper checks must still refuse."""
+        def go(root):
+            hurt(root)
+            _approve(root)
+        return go
     damage = {
         "index edited": lambda r: _edit(r, "catalogue/index.csv", lambda t: t.replace("yes", "no", 1)),
         "index total wrong": lambda r: _edit_json(r, "catalogue/index-meta.json", lambda j: j.update(files=1)),
@@ -82,8 +98,30 @@ def test_each_damaged_input_stops_the_build_and_leaves_the_old_site_alone():
         "health state gone": lambda r: _edit_json(
             r, health + "warn.json", lambda j: j["collectors"]["warn"]["states"].pop("CA")),
         "report missing": lambda r: os.remove(os.path.join(r, "retrocast", "hospital-care", "REPORT.md")),
-        "email in a report": lambda r: _edit(r, "retrocast/hospital-care/REPORT.md",
-                                             lambda t: t + "\nWrite to someone@example.org\n"),
+        "email in a report": approved(lambda r: _edit(r, "retrocast/hospital-care/REPORT.md",
+                                                      lambda t: t + "\nWrite to someone@example.org\n")),
+        # Each of these built without complaint until an audit found them on 2027-01-01.
+        "report emptied": lambda r: _edit(r, "retrocast/nhtsa-recalls/REPORT.md", lambda t: "# x\n"),
+        "report cut in half": lambda r: _edit(r, "retrocast/nhtsa-recalls/REPORT.md", lambda t: t[:len(t) // 2]),
+        "newest correction deleted": lambda r: _edit(
+            r, "CORRECTIONS.md", lambda t: re.sub(r"## C-008.*?(?=## C-007)", "", t, flags=re.S)),
+        "correction body cut": lambda r: _edit(r, "CORRECTIONS.md", lambda t: t[:-400]),
+        "gaps emptied": lambda r: _edit_json(r, "catalogue/collections.json",
+                                             lambda j: [c.update(gaps=[]) for c in j["collections"]]),
+        "archive address wrong": lambda r: _edit_json(r, "catalogue/collections.json",
+                                                      lambda j: j.update(public_base="https://example.org/")),
+        "collection listed twice": approved(lambda r: _edit_json(
+            r, "catalogue/collections.json", lambda j: j["collections"].append(j["collections"][0]))),
+        "score contradicts verdict": approved(lambda r: _edit_json(
+            r, card, lambda j: j["metrics"].update(pr_auc=0.9))),
+        "second run contradicts its verdict": approved(lambda r: _edit_json(
+            r, card, lambda j: j["comparators"]["name_change_sensitivity"]["metrics"].update(event_recall=0.1))),
+        "date with rubbish after it": lambda r: _edit_json(
+            r, health + "fdic-failures.json",
+            lambda j: j["collectors"]["fdic-failures"].update(last_success="2026-12-01 nonsense")),
+        "date in the future": lambda r: _edit_json(
+            r, health + "fdic-failures.json",
+            lambda j: j["collectors"]["fdic-failures"].update(last_success="2099-01-01T00:00:00Z")),
     }
     for name, hurt in damage.items():
         with tempfile.TemporaryDirectory() as d:
@@ -132,10 +170,32 @@ def test_figures_follow_their_files():
             j["diagnostics"]["ccns_renamed"] = 777
         _edit_json(root, "retrocast/hospital-care/results/v1/scorecard.json", change)
         _edit_json(root, "ops/state/health/fdic-failures.json",
-                   lambda j: j["collectors"]["fdic-failures"].update(last_success="2031-02-03T00:00:00Z"))
+                   lambda j: j["collectors"]["fdic-failures"].update(last_success="2026-08-09T00:00:00Z"))
+        _approve(root)
         pages = record.render_all(root)
         assert "0.1234" in pages["nursing-homes.html"] and "777 homes" in _words(pages["nursing-homes.html"])
-        assert "3 February 2031" in pages["status.html"] and "3 February 2031" in pages["archive.html"]
+        assert "9 August 2026" in pages["status.html"] and "9 August 2026" in pages["archive.html"]
+
+
+def test_a_crash_while_writing_leaves_the_old_site_whole():
+    with tempfile.TemporaryDirectory() as d:
+        build.build(ROOT, out_dir=d)
+        before = {n: open(os.path.join(d, n), "rb").read() for n in os.listdir(d)}
+        try:
+            build._write(d, {"index.html": "new", "status.html": None})
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("expected the write to fail")
+        assert before == {n: open(os.path.join(d, n), "rb").read() for n in os.listdir(d)}
+
+
+def test_the_preview_job_cannot_write_to_the_repository_or_read_the_archive():
+    text = open(os.path.join(ROOT, ".github", "workflows", "site.yml"), encoding="utf-8").read()
+    assert "contents: read" in text and "contents: write" not in text and "git push" not in text
+    for line in text.splitlines():
+        if "secrets.R2_" in line:
+            assert "inputs.mode == 'layoff-pages' &&" in line, line
 
 
 def test_partial_pages_are_never_called_a_states_list():

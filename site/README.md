@@ -17,6 +17,10 @@ archive made by `python -m catalogue.build_index --write` (read-only, needs arch
 from the scorecards, check dates from `ops/state/health/`, and the reports and corrections are shown
 from their own files. A damaged input stops the build before any page is replaced.
 
+The reports, scorecards, corrections and collection notes are also held to a fingerprint in
+`sitegen/pins.json`. After a change that is meant, read the file, then run
+`python -m sitegen.record --approve`.
+
 The index is a snapshot. Every page says when it was read.
 
 ## Going back to an earlier version

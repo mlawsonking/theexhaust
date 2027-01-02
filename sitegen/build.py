@@ -924,12 +924,12 @@ FULL_PAGES = ("index.html", "warn.html", "postings.html", "track-record.html", "
 FULL_DIRS = ("warn", "postings", "receipts")
 
 
-def _clear(out_dir):
+def _clear(out_dir, keep=()):
     """Remove pages left by any other kind of build, so one cannot ship inside another."""
     import shutil
 
     from sitegen import record
-    for name in set(FULL_PAGES) | set(record.PAGES):
+    for name in (set(FULL_PAGES) | set(record.PAGES)) - set(keep):
         p = os.path.join(out_dir, name)
         if os.path.exists(p):
             os.remove(p)
@@ -948,8 +948,8 @@ def build(root=".", out_dir=None, placeholder_mode=False, layoff_pages=False):
         # Every page is made before the old ones are touched: a refused build changes nothing.
         pages = {"index.html": placeholder(root)} if placeholder_mode else record.render_all(root)
         os.makedirs(out_dir, exist_ok=True)
-        _clear(out_dir)
         _write(out_dir, pages)
+        _clear(out_dir, keep=pages)
         return out_dir, sorted(pages)
 
     warn_data = _load(root, "warn.json", {"states": []})
@@ -981,11 +981,23 @@ def build(root=".", out_dir=None, placeholder_mode=False, layoff_pages=False):
 
 
 def _write(out_dir, pages):
-    for name, text in pages.items():
-        p = os.path.join(out_dir, name.replace("/", os.sep))
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+    """Write everything beside the old pages first, then swap. A full disk or a crash while writing
+    leaves the old site whole."""
+    staged = []
+    try:
+        for name, text in pages.items():
+            p = os.path.join(out_dir, name.replace("/", os.sep))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            staged.append((p + ".new", p))
+            with open(p + ".new", "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+    except BaseException:
+        for tmp, _ in staged:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        raise
+    for tmp, p in staged:
+        os.replace(tmp, p)
 
 
 if __name__ == "__main__":
