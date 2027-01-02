@@ -300,7 +300,7 @@ def _entry(c, d):
                  f"SHA-256 <code>{newest['sha256']}</code></dd>")
     else:
         b.append("<dt>Copies</dt><dd>Not offered for download here. The source's terms do not allow "
-                 "it, or we have not settled whether they do. The index gives each file's fingerprint and time.</dd>")
+                 "it, or we have not settled whether they do. The files are still in the public archive. The index gives each file's fingerprint and time.</dd>")
     b.append("</dl>")
     if c["gaps"]:
         b.append("<p><strong>Known gaps</strong></p><ul class=tight>"
