@@ -19,11 +19,11 @@ and nothing in this study will say so.
   It saw 28 cases in California of a notice vanishing and then returning.** It was not checked and
   its output is not used. It is the reason rule 6.3 exists, so that rule is not blind.
 - In July 2026, while building pages that were never released, we compared two California copies
-  stored 44 minutes apart and found one new notice.
+  stored 44 minutes apart and reported 12 new notices. New notices are not what this study counts.
 - A free outside service publishes its own counts of changed and vanished notices across many more
   states. We have seen those totals.
 - To write these rules we opened the first stored copy for each state, and for Wisconsin three later
-  copies, to learn the layout. We also read the list of stored files: dates, sizes, hashes. No two
+  copies, each opened on its own, to learn the layout. We also read the list of stored files: dates, sizes, hashes. No two
   copies were compared. Maryland's first copy already carries one notice marked as rescinded.
 
 ## 3. Data and cutoff
@@ -65,6 +65,8 @@ A copy is dropped, and listed with the reason, if any of these holds:
    an old page served again by the state's web cache. This rule applies only where the content then
    moves on again; if it stays to the end of the record it is kept, and rule 6.4 applies.
 
+A copy dropped under 3 or 4 still counts as a sighting. A notice that appears in it has returned.
+
 ## 5. What counts as the same notice
 
 Text is first put in a plain form: Unicode normalised, whitespace collapsed, case ignored, dates and
@@ -84,7 +86,18 @@ whole numbers read as values. Rows are paired between consecutive usable copies 
 | Wisconsin | company, city, date received | layoff date, affected workers, notice or update type |
 | Pennsylvania | company, address, year and month heading | effective date, number affected, closure or layoff |
 
-Other columns (industry, processed date, region, county) are read but never counted.
+Other columns (industry, processed date, region, county, Maryland's local area) are read but never
+counted.
+
+- **State marks.** Words, codes and footnote signs a state adds to a name or address, such as
+  `*RESCINDED*`, `(UPDATED)` or `UPDATE 1 -`, are taken off before pairing and kept as a field of
+  their own.
+- **Which part is read.** California: only the sheet named "Detailed WARN Report". Wisconsin: only
+  the notice tables, not the short summary tables of updates. Wisconsin's update rows are tied to
+  the notice they update and are not counted as notices themselves.
+- **Cells with several dates.** All the dates in the cell are compared, not just the first.
+- **Duplicates.** If a list shows two identical rows and later shows one, that is a dropped
+  duplicate, not a removal.
 
 ## 6. Outcomes
 
@@ -98,7 +111,8 @@ to an employer name or address, which are reported separately as text correction
 becoming filled, which is reported separately as a completion.
 
 If a state adds a separate row or entry that it labels as an update to an earlier notice, that is an
-amendment of the earlier notice when it can be tied to exactly one notice we had already seen.
+amendment of the earlier notice when it can be tied to exactly one notice we had already seen. If
+the state's label or code says the notice is rescinded, it is a rescission instead.
 
 ### 6.2 Rescinded
 A notice we had already seen gains the state's own words or code for rescinded, cancelled or
@@ -110,19 +124,21 @@ A notice is missing from **every** usable copy after its last sighting, and all 
 - **No return.** If it comes back in any later copy, under any pairing rule in section 5, it is a
   **vanish and return**. That is reported separately and is never a removal. Any lasting difference
   between the last copy before and the first copy after is still judged under 6.1.
-- **Watched long enough.** The state was successfully checked for at least 14 more days. Otherwise
-  the outcome is **unresolved**.
+- **Watched long enough.** Successful checks went on for at least 14 days after the first copy that
+  lacks the notice. Otherwise the outcome is **unresolved**.
 - **Not roll-off.** The notice is not older than every dated notice still listed, and its whole
   year, month section or sheet did not go with it. If either is true it is **roll-off**.
 - **Not a bulk drop.** If one step loses five or more notices and they are over 10% of the list, all
   of them are a **bulk drop**, reported separately.
-- **Not a possible replacement.** If the same step adds an unpaired row for the same employer, the
-  outcome is **unclear**.
+- **Not a possible replacement.** If that step or any later one adds an unpaired row for the same
+  employer, the outcome is **unclear**. "Same employer" means the same name once case, punctuation
+  and legal endings such as Inc. or LLC are taken off.
 
 ### 6.4 Lasting changes only
-An amendment or rescission counts only if the new value is still there in the notice's last sighting,
-and that value was seen over at least 3 days of successful checks. A value that goes back is a
-**reversal**, reported separately.
+A notice is amended if its last value differs from its first, and the last value stood for at least 3
+days, measured from the first copy that shows it to the last successful check that still does. The
+same 3 days apply to a rescission and to a separate update row. A value that changes and then goes
+back to the first one is a **reversal**, reported separately.
 
 ### 6.5 List-wide edits
 If one step changes the same field in more than 25% of paired notices, and in at least five, that is a
@@ -134,13 +150,16 @@ change of format or a mass update. It is reported as one event and none of its r
   collection time are not used. If the reader has to be fixed after counting starts, the whole count
   is run again from the first copy, and the fix, with the totals before and after, is logged.
 - **Columns.** If a state adds or drops a column, only columns present in both copies are compared.
-- **Fetching.** The collector stores the bytes as received. Any step where the collector's code
-  commit, source address or fetch route changed is flagged in the case file, and a case at that step
-  counts only if the difference is visible in the notice's own raw text.
+- **Fetching.** The collector stores the bytes as received. No change is counted across a step where
+  the source address, the fetch route or the collector's fetching code changed. Such cases are
+  reported separately.
 - **Gaps.** A change is dated to the interval between two copies, never to a day. If California's
   missing weeks or any gap over 7 days bears on a figure, the figure says so.
 
 ## 8. Checking
+
+A case is one notice at one step. Its ID is the SHA-256 of
+`state|older copy hash|newer copy hash|older row text|newer row text`.
 
 1. **Evidence.** For every candidate, the value before and after must be found in the raw bytes of
    the two named copies. A candidate without both is not verified. For a removal, the "after" check
@@ -151,11 +170,13 @@ change of format or a mass update. It is reported as one event and none of its r
 3. **Audit.** A second reviewer checks 50 sorted items against the raw bytes without seeing the
    sorter's answer: 30 from "real edit" and 20 from the rest, topped up from the other group if one
    is short. They are drawn by sorting SHA-256 of `20270101:` plus the case ID. If there are fewer
-   than 50 items, all are checked.
+   than 50 items, all are checked. The audit agrees with the sorting when both give the same one of
+   the three labels.
 
 Both reviewers are AI models working under these rules, and the write-up will say so. A notice is
 **verified** only if the code counts it, the sorter calls it a real edit, and the evidence check
-passes. A case the audit finds wrong is taken out of the total.
+passes. Only amended, rescinded and removed count as verified changes. A case the audit finds wrong is
+taken out of the total. The audit never adds to it.
 
 ## 9. Stop rule
 
@@ -166,6 +187,9 @@ The study stops, and a short null result is written, if **either**:
   the bar is 96% of them, rounded up.
 
 The total counts notices, not events: one notice amended three times is one. The bars will not move.
+
+The stop rule is judged on the first complete count that has been sorted and audited. No later fix to
+the reader and no later change to these rules can reverse a stop.
 
 ## 10. What will be reported
 
