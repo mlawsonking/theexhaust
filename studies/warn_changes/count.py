@@ -85,11 +85,26 @@ def pair(old, new):
     pairs, unclear = [], []
     details = _shared(old + new)
     same = lambda r: (r.identity, details(r), r.marks, r.update_no)
+    muddled = set()                   # rows that only the missing column could tell apart
+    for side in (old, new):
+        full = defaultdict(set)
+        for r in side:
+            full[same(r)].add(r.details)
+        muddled |= {k for k, v in full.items() if len(v) > 1}
+    for k in muddled:
+        a, b = [i for i, r in enumerate(old) if same(r) == k], [j for j, r in enumerate(new) if same(r) == k]
+        if a and b:
+            unclear.append((a, b))
+    held_o = {i for a, _ in unclear for i in a}
+    held_n = {j for _, b in unclear for j in b}
     by = defaultdict(list)
     for j, r in enumerate(new):
-        by[same(r)].append(j)
+        if j not in held_n:
+            by[same(r)].append(j)
     left_old, matched = [], set()
     for i, r in enumerate(old):
+        if i in held_o:
+            continue
         if by[same(r)]:
             pairs.append((i, by[same(r)].pop(0), "identical"))
             matched.add(same(r))
@@ -312,9 +327,19 @@ class Study:
             return
         known = [t for t in self.tracks if t is not u and t.born < u.born and not t.is_update]
         who = rd.employer_key(first.company)
-        place = first.identity[1]
+        where = lambda r: dict(r.identity)[rd.PLACE[self.state]]
+        place = where(first)
+        if self.state == "PA" and not any(ch.isdigit() for ch in place):
+            place = ""                             # words where an address would be
         same = [t for t in known if rd.employer_key(t.row.company) == who]
-        near = [t for t in same if t.row.identity[1] == place] if not rd.is_blank(place[1]) else same
+        near = [t for t in same if where(t.row) == place] if not rd.is_blank(place) else same
+        if not (first.update_no or first.is_update):
+            # Only a rescission mark, no word saying it updates something: it may be a different notice
+            # that arrived already rescinded. It must share the notice date or the effective date.
+            dated = ("effective date", "layoff date", rd.DATE_FIELD.get(self.state))
+            values = lambda r: {f: v for f, v in r.identity + r.details if f in dated and v not in (None, rd.ABSENT)}
+            mine = values(first)
+            near = [t for t in near if not mine or any(values(t.row).get(f) == v for f, v in mine.items())]
         if len(near) == 1:
             u.update_of = near[0]
             ties[id(near[0])].append(u)

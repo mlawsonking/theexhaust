@@ -462,6 +462,30 @@ def test_second_round_too_low():
     assert rd.entry_test("PA", [raw])[0][0]
 
 
+def test_third_round():
+    newer = m("*RESCINDED* Acme", 77, eff="01/15/2027", notice="09/02/2026")
+    assert not heads(study([md(FILL + [m("Acme")]), md(FILL + [m("Acme"), newer])])), "a different, later notice"
+    base = [w(f"Mill {i}", got=f"8/{i + 1}/2026") for i in range(8)] + [w("Acme")]
+    assert not heads(study([wi(base), wi(base + [w("Acme", "9", "9/5/2026", "RN", "1/5/2027")])], "WI"))
+    fill = [[f"P{i}", "Newark", "May", "46112", "5"] for i in range(8)]
+    nj = lambda *rows: xlsx({"2026 WARN Notices": [NJ_HEAD] + fill + list(rows)})
+    acme = ["Acme", "Trenton", "May", "46200", "9"]
+    for label in ("Updated", "Rescinded"):
+        other = [f"Acme ({label})", "Camden", "June", "46200", "4"]
+        assert not heads(study([nj(acme), nj(acme, other)], "NJ")), label
+    assert heads(study([nj(acme), nj(acme, ["Acme (Updated)", "Trenton", "June", "46230", "4"])], "NJ")) == {"amended": 1}
+    two = [ACME[:6] + [n] + ACME[7:] for n in ("10", "20")]
+    plants = [["Kern", str(46100 + i), "46113", "46200", f"Plant {i}", "Layoff Permanent", str(i + 5), f"{i} Elm St",
+               "Retail"] for i in range(8)]
+    bare = xlsx({"Detailed WARN Report ": [["WARN Report"]] + [r[:6] + r[7:] for r in [CA_HEAD] + plants + two]})
+    s = study([ca(two), bare, ca(two[::-1])], "CA")
+    assert not heads(s) and sum("unclear" in f["events"] for f in s.out.values()) == 2
+    full = [p("Acme")] + [p(f"Plant {i}", first=f"{i} Elm") for i in range(8)]
+    prose = ("Acme - RESCINDED", ["The company has withdrawn this notice."])
+    assert heads(study([pa({(2026, "June"): full}), pa({(2026, "June"): full + [prose]})], "PA")) == {"rescinded": 1}
+    assert heads(study([md(FILL + [m("Acme")]), md(FILL + [m("Acme<br>Rescinded 9/9/26")])])) == {"rescinded": 1}
+
+
 def test_case_ids_follow_the_written_recipe():
     import hashlib
     [c] = study([md(FILL + [m("Acme")]), md(FILL)]).cases

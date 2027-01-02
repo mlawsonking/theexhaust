@@ -19,7 +19,8 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
 - A row that lost its notice date or other cells is still a notice. Blank rows, totals and footnotes are not.
 - An update row, or a separate entry labelled updated or rescinded, is tied to a notice only if the
   employer and the place both match. If the entry gives no place, the employer alone must match exactly one
-  notice. A labelled entry that cannot be tied is unclear and never counted.
+  notice. Place means address in California and Pennsylvania, location in Maryland, city elsewhere. An
+  entry marked only as rescinded must also share the notice date or effective date. A labelled entry that cannot be tied is unclear and never counted.
 - Legal endings such as Inc. are ignored wherever they stand in a name, except as its first word.
 - A changed notice date counts as an amendment in California, Maryland and Wisconsin. New Jersey's
   year and month posted and Pennsylvania's heading say where a notice is filed, not its date, so a
@@ -29,7 +30,8 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
 
 **Copies**
 - A copy with no notices at all is unusable. Wisconsin copies from before 2026-11-11 are left out by date.
-- A missing detail column is left out of the comparison. A copy missing the employer, place or date
+- A missing detail column is left out of the comparison. Notices that only that column could tell apart
+  become unclear. A copy missing the employer, place or date
   column is unusable.
 - Two or more partial copies in a row are all judged against the first later copy of normal size.
 - A notice seen in a copy dropped as partial or stale counts as having returned.
@@ -41,7 +43,7 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
   splits every field. Each side is judged alone.
 - Notices lost from an unclear group count toward the size of a bulk drop.
 - A rescission row adds nothing if the notice already carried the mark.
-- A mark is a word such as RESCINDED or UPDATED standing alone, in brackets, between stars or after a
+- A mark is a word such as RESCINDED or UPDATED on a line of its own under the name, in brackets, between stars or after a
   dash. Only a date, a number or a few fixed words ("notice", "on", "as of", "by the company") may follow.
   "Acme (Withdrawal from California)" is a name. An UPDATED mark between stars may have any words after it.
 - A changed note beside an employer name is shown to the reviewer but never counted.
@@ -73,8 +75,9 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
 
 On 2027-01-01 an AI reviewer that had not written the code ran about 60 invented histories through it and
 found ten faults, seven of which would have counted changes that no state made. A second round of about 40
-found eight more in and around the fixes, four of that kind. All are fixed and are now tests. No real
-copies were compared.
+found eight more in and around the fixes, four of that kind. A third round, aimed at counts that come out
+too high, found five, three of that kind. All are fixed and are now tests. The last five fixes were tested by
+their author but not checked again by the reviewer. No real copies were compared.
 
 One known limit: a removal stays unverified if the employer's name still appears somewhere else in the
 newer copy, such as on another sheet. That can only make the count lower.

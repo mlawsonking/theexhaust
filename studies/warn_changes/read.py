@@ -214,7 +214,10 @@ def _row(state, company, ident, detail, cells, section="", when="", update_no=""
     """`ident` and `detail` hold (field, raw, reader). The company is always the first identity field."""
     lines = [x for x in str(company).split("\n") if x.strip()]
     notes = [x for x in lines[1:] if x.lstrip().startswith("*") and not take_marks(x)[1]]
-    name, marks = take_marks("\n".join(x for x in lines if x not in notes))
+    alone = [x for x in lines[1:] if re.fullmatch(rf"\s*{_LEAD}{_MARK}{_TAIL}\s*", x.translate(_DASH), re.I)]
+    name, marks = take_marks("\n".join(x for x in lines if x not in notes + alone))
+    for x in alone:                                    # a mark on a line of its own under the name
+        marks |= take_marks(f"*{x.strip()}*")[1]
     marks |= extra
     out = [("company", plain(name))]
     for f, raw, rd in ident:
@@ -499,6 +502,7 @@ def read_pa(raw):
 
 MADE_UP = ("heading", "year sheet")               # read from the page around a row, not from the row
 READERS = {"CA": read_ca, "NJ": read_nj, "MD": read_md, "WI": read_wi, "PA": read_pa}
+PLACE = {"CA": "address", "NJ": "city", "MD": "location", "WI": "city", "PA": "address"}
 DATE_FIELD = {"CA": "notice date", "MD": "notice date", "WI": "received"}    # counted by rule 6.1
 
 
