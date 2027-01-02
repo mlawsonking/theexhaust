@@ -33,6 +33,7 @@ FETCH_CODE = ("collectors/warn.py", "collectors/framework.py", "collectors/seed_
 SETTLE = timedelta(hours=24)          # from a commit to fetching code until every run surely used it
 BRANCH = "origin/main"
 ENTRY_TEST = ("MD", "WI", "PA")
+NOT_BEFORE = {"WI": "2026-11-11T00:00:00Z"}       # RULES.md, section 3
 LABELS = ("real edit", "noise", "unclear")
 
 
@@ -92,6 +93,8 @@ def load(files, state, folder):
         raw = F.unpack(f["key"], blob)
         if hashlib.sha256(raw).hexdigest() != f["sha256"]:
             c.why = "wrong hash"
+        elif state in NOT_BEFORE and c.at < when(NOT_BEFORE[state]):
+            c.why = "before the usable date"
         else:
             raws[c.key] = raw
             try:
@@ -136,7 +139,7 @@ def do_count(out, folder=None):
         if st in ENTRY_TEST:
             usable = C.choose(copies)
             for c in copies:                       # choose() runs again in Study, from a clean start
-                c.why = c.why if c.why == "wrong hash" else ""
+                c.why = "" if c.why in ("unreadable", "partial", "stale") else c.why
             three = [usable[0], usable[len(usable) // 2], usable[-1]] if usable else []
             test = rd.entry_test(st, [raws[c.key] for c in three])
             passed = bool(test) and all(ok for ok, _ in test)
@@ -152,14 +155,21 @@ def do_count(out, folder=None):
             for k in (c["older"], c["newer"]):
                 if k not in texts:
                     texts[k] = rd.raw_text(st, raws[k])
-            c["evidence"] = C.evidence(c, texts[c["older"]], texts[c["newer"]])
+            c["evidence"] = C.evidence(c, raws[c["older"]], raws[c["newer"]])
             c["excerpt_older"] = excerpt(texts[c["older"]], c["employer"])
             c["excerpt_newer"] = excerpt(texts[c["newer"]], c["employer"])
             c["notice"] = f"{st}-{c.pop('track')}"
         cases += s.cases
-        notices += [{"notice": f"{st}-{n}", "state": st, "headline": f["headline"]}
+        notices += [{"notice": f"{st}-{n}", "state": st, "headline": f["headline"],
+                     "from_start": f["from_start"]}
                     for n, f in s.out.items() if f["headline"]]
-        summary["states"][st] = {"entry_test": entry, **s.totals()}
+        lost = Counter()                           # rows the evidence check cannot find, in every usable copy
+        for c in s.use:
+            source = rd.raw_rows(st, raws[c.key])
+            lost[c.key] = sum(not rd.row_in(st, r.cells, source) for r in c.rows)
+        summary["states"][st] = {"entry_test": entry, **s.totals(),
+                                 "copies_with_rows_the_check_cannot_find": sum(n > 0 for n in lost.values()),
+                                 "cases": len(s.cases), "cases_without_evidence": sum(not c["evidence"] for c in s.cases)}
     write(out / "cases.jsonl", cases)
     write(out / "notices.jsonl", notices)
     write(out / "to-sort.jsonl", blind(cases))
@@ -214,6 +224,7 @@ def verdict(cases, notices, labels, audit):
         if n["notice"] in good:
             t["verified"] += 1
             t["verified " + n["headline"]] += 1
+            t["verified, in the first copy" if n["from_start"] else "verified, appeared later"] += 1
     total = sum(t["verified"] for t in by.values())
     why = ([f"{total} verified changes, fewer than 30"] if total < 30 else []) + (
         [f"the audit agreed on {agree} of {len(sample)}, fewer than {need}"] if agree < need else [])

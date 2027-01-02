@@ -8,6 +8,7 @@ import io
 import re
 import unicodedata
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from html.parser import HTMLParser
@@ -29,7 +30,8 @@ MONTHS = {m: i for i, m in enumerate(
     "january february march april may june july august september october november december".split(), 1)}
 _MON = "(" + "|".join(f"{m[:3]}(?:{m[3:]})?" if len(m) > 3 else m for m in MONTHS) + r"|sept)\.?"
 _DATE = re.compile(rf"(?P<iso>\b\d{{4}}-\d{{1,2}}-\d{{1,2}}\b)"
-                   rf"|(?P<us>\b\d{{1,2}}[/-]\d{{1,2}}[/-](?:\d{{4}}|\d{{2}})\b)"
+                   rf"|(?P<us>\b\d{{1,2}}(?P<sep>[/-])\d{{1,2}}(?P=sep)(?:\d{{4}}|\d{{2}})\b)"
+                   rf"|(?P<short>\b\d{{1,2}}/\d{{1,2}}\b(?!/))"
                    rf"|(?P<word>\b{_MON}\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+\d{{4}}\b)", re.I)
 
 
@@ -66,8 +68,18 @@ def _one_date(m):
     return _ymd(y, next(i for n, i in MONTHS.items() if n.startswith(mon[:3])), d)
 
 
+def _short(md, full):
+    """`12/1` in `12/1-12/15/26`: the year comes from the next full date in the cell."""
+    mo, d = md.split("/")
+    for y in (int(full[:4]), int(full[:4]) - 1):
+        got = _ymd(y, mo, d)
+        if got and got <= full:
+            return got
+    return None
+
+
 def dates(s, serial=False):
-    """A date cell as a value: every date in it, in order. Text that holds digits we could not read as a
+    """A date cell as a value: every different date in it, sorted. Text that holds digits we could not read as a
     date is kept beside them, so a change there is never silently lost."""
     if is_blank(s):
         return None
@@ -76,8 +88,13 @@ def dates(s, serial=False):
         return ((date(1899, 12, 30) + timedelta(days=int(t[:5]))).isoformat(),)
     found, rest = [], []
     last = 0
-    for m in _DATE.finditer(t):
-        d = _one_date(m)
+    hits = list(_DATE.finditer(t))
+    for k, m in enumerate(hits):
+        if m["short"]:
+            full = next((x for x in map(_one_date, (h for h in hits[k + 1:] if not h["short"])) if x), None)
+            d = _short(m["short"], full) if full else None
+        else:
+            d = _one_date(m)
         if d:
             found.append(d)
             rest.append(t[last:m.start()])
@@ -85,7 +102,7 @@ def dates(s, serial=False):
     rest = words(" ".join(rest + [t[last:]]))
     if not found:
         return (words(t),)
-    return tuple(found) + ((("text", rest),) if re.search(r"\d", rest) else ())
+    return tuple(sorted(set(found))) + ((("text", rest),) if re.search(r"\d", rest) else ())
 
 
 def count(s):
@@ -107,10 +124,14 @@ def kind(s):
 RESCIND = r"(?:rescind(?:ed|ing)?|rescission|cancel+ed|cancellation|withdrawn|withdrawal)"
 UPDATE = r"(?:updated?|amend(?:ed|ment)|revis(?:ed|ion)|correct(?:ed|ion)|supplement(?:al)?)"
 _MARK = f"(?:{RESCIND}|{UPDATE})"
+# What may follow a mark and still be part of it: a number, a date, or a few plain words.
+_TAIL = r"(?:\s*(?:#\s*\d+|\d[\d/.-]*|notice|on|as of|by (?:the )?(?:company|employer)))*"
 _MARKS = [re.compile(p, re.I) for p in (
-    rf"[*(\[]+\s*(?:notice\s+)?({_MARK}\b[^*)\]]*)[*)\]]+",              # *RESCINDED*  (UPDATED 3/1/26)
+    rf"\*+\s*(?:notice\s+)?({_MARK}\b[^*\n]*)\*+",                       # *RESCINDED*  **UPDATED TO REVISE ...**
+    rf"[(\[]+\s*\*?(?:notice\s+)?({_MARK}{_TAIL})\s*\*?[)\]]+",           # (UPDATED 3/1/26)
+    rf"(?m)^\s*\*+\s*(?:notice\s+)?({_MARK}{_TAIL})\s*$",               # a line of its own: * Rescinded 9/9/26
     rf"^\s*({_MARK}\s*#?\s*\d*)\s*[-:]\s*",                              # UPDATE 1 - Name
-    rf"\s*[-:]\s*({_MARK}\s*#?\s*\d*)\s*$",                              # Name - UPDATED
+    rf"\s*[-:]\s*({_MARK}{_TAIL})\s*$",                                 # Name - UPDATED   Name - Rescinded 9/9/26
 )]
 _CAPS_TAIL = re.compile(r"\s(RESCINDED|CANCELL?ED|WITHDRAWN|UPDATED?|AMENDED|REVISED)\s*(\d*)\s*$")
 
@@ -132,14 +153,19 @@ def take_marks(s):
     return " ".join(s.split()), frozenset(marks)
 
 
-_LEGAL = re.compile(r"\b(incorporated|inc|llc|l l c|llp|l l p|lp|l p|ltd|limited|corporation|corp|company|co|"
-                    r"plc|pllc|na|n a|usa|us)\b")
+_LEGAL = re.compile(r"\s(incorporated|inc|llc|l l c|llp|l l p|lp|l p|ltd|limited|corporation|corp|company|co|"
+                    r"plc|pllc|na|n a)$")
 
 
 def employer_key(name) -> str:
     """The same name once case, punctuation and legal endings are taken off (section 6.3)."""
     w = words(name)
-    return " ".join(_LEGAL.sub(" ", w).split()) or w
+    while _LEGAL.search(w):
+        w = _LEGAL.sub("", w)
+    return w
+
+
+ABSENT = ("no such column in this copy",)
 
 
 # ------------------------------------------------------------------ one notice
@@ -191,9 +217,14 @@ def _row(state, company, ident, detail, cells, section="", when="", update_no=""
             raw, m = take_marks(raw)
             marks |= m
         out.append((f, rd(raw)))
-    for f, raw, rd in detail:
-        marks |= take_marks(raw)[1]
-    return Row(state, name, tuple(out), tuple((f, rd(raw)) for f, raw, rd in detail), tuple(cells),
+    for f, raw in cells:
+        if f not in ("company",) and raw is not None:
+            marks |= take_marks(raw)[1]
+            if re.fullmatch(rf"(?:notice\s+)?{RESCIND}{_TAIL}", plain(raw)):    # the whole cell says so
+                marks |= {("rescinded", "")}
+    return Row(state, name, tuple(out),
+               tuple((f, ABSENT if raw is None else rd(raw)) for f, raw, rd in detail),
+               tuple((f, raw or "") for f, raw in cells),
                marks, update_no, section, when)
 
 
@@ -201,12 +232,16 @@ def _day(v):
     return v[0] if v and isinstance(v[0], str) and re.fullmatch(r"\d{4}-\d\d-\d\d", v[0]) else ""
 
 
-def _columns(header, wanted):
-    """Find each wanted column by its heading. `wanted` maps a field to a regular expression."""
+def _columns(header, wanted, must):
+    """Find each wanted column by its heading. `wanted` maps a field to a regular expression. A column
+    that is not in `must` may be missing: section 7 then leaves it out of the comparison."""
     heads = [words(h) for h in header]
     out = {}
     for f, rx in wanted.items():
         hit = [i for i, h in enumerate(heads) if re.fullmatch(rx, h)]
+        if not hit and f not in must:
+            out[f] = None
+            continue
         if len(hit) != 1:
             raise Unreadable(f"column {f!r}: {len(hit)} headings match in {heads}")
         out[f] = hit[0]
@@ -214,7 +249,7 @@ def _columns(header, wanted):
 
 
 def _get(r, i):
-    return r[i] if i < len(r) else ""
+    return None if i is None else r[i] if i < len(r) else ""
 
 
 def _header_at(rows, rx, within=6):
@@ -238,12 +273,14 @@ def read_ca(raw):
     c = _columns(rows[h], {"county": "county parish|county", "notice date": "notice date",
                            "processed date": "processed date|received date", "effective date": "effective date",
                            "company": "company", "type": "layoff closure", "employees": "no of employees",
-                           "address": "address", "industry": "related industry"})
+                           "address": "address", "industry": "related industry"},
+                 ("company", "address", "notice date"))
     out = []
     for r in rows[h + 1:]:
         g = {f: _get(r, i) for f, i in c.items()}
-        if not g["company"].strip() or is_blank(g["notice date"]):
-            continue                                   # totals and footers
+        if all(is_blank(g[f]) for f in ("company", "address", "notice date")) or (
+                re.match(r"(grand )?total\b", plain(g["company"])) and is_blank(g["address"])):
+            continue                                   # blank rows and totals
         nd = _serial(g["notice date"])
         out.append(_row("CA", g["company"], [("address", g["address"], plain), ("notice date", g["notice date"], _serial)],
                         [("effective date", g["effective date"], _serial), ("type", g["type"], kind),
@@ -260,11 +297,13 @@ def read_nj(raw):
         seen += 1
         h = _header_at(rows, "company")
         c = _columns(rows[h], {"company": "company", "city": "city", "month posted": "month posted",
-                               "effective date": "effective date", "workforce affected": "workforce affected"})
+                               "effective date": "effective date", "workforce affected": "workforce affected"},
+                     ("company", "city", "month posted"))
         for r in rows[h + 1:]:
             g = {f: _get(r, i) for f, i in c.items()}
             mon = MONTHS.get(plain(g["month posted"]))
-            if not g["company"].strip() or not any(g[f].strip() for f in c if f != "company"):
+            if not any((v or "").strip() for v in g.values()) or (
+                    g["company"].lstrip().startswith("*") and not g["city"].strip()):
                 continue                               # blank rows and footnotes
             cells = [("year sheet", m[1])] + list(g.items())
             out.append(_row("NJ", g["company"], [("year sheet", m[1], str), ("city", g["city"], plain),
@@ -284,7 +323,7 @@ def read_md(raw):
     found = []
     for t in read_html_tables(raw):
         try:
-            found.append((_columns(t[0], want), t[1:]))
+            found.append((_columns(t[0], want, ("company", "location", "notice date")), t[1:]))
         except (Unreadable, IndexError):
             continue
     if not found:
@@ -293,7 +332,7 @@ def read_md(raw):
     for c, rows in found:
         for r in rows:
             g = {f: _get(r, i) for f, i in c.items()}
-            if not any(v.strip() for v in g.values()) or words(g["company"]) == "company":
+            if not any((v or "").strip() for v in g.values()) or words(g["company"]) == "company":
                 continue
             nd = dates(g["notice date"])
             out.append(_row("MD", g["company"], [("location", g["location"], plain), ("notice date", g["notice date"], dates)],
@@ -310,7 +349,7 @@ def read_wi(raw):
     found = []
     for t in read_html_tables(raw):
         try:
-            found.append((_columns(t[0], want), t[1:]))
+            found.append((_columns(t[0], want, ("company", "city", "received")), t[1:]))
         except (Unreadable, IndexError):
             continue                                   # the short "Reason for Update" tables
     if not found:
@@ -322,10 +361,10 @@ def read_wi(raw):
     for c, rows in found:
         for r in rows:
             g = {f: _get(r, i) for f, i in c.items()}
-            if not any(v.strip() for v in g.values()):
+            if not any((v or "").strip() for v in g.values()):
                 continue
             m = re.match(r"\s*update\s*#?\s*(\d+)\s*[-:\u2013\u2014]", g["company"], re.I)
-            codes = set(re.split(r"[^A-Z]+", g["type"].upper()))
+            codes = set(re.split(r"[^A-Z]+", (g["type"] or "").upper()))
             rec = dates(g["received"])
             out.append(_row("WI", g["company"], [("city", g["city"], plain), ("received", g["received"], dates)],
                             [("layoff date", g["layoff date"], dates), ("affected", g["affected"], affected),
@@ -428,8 +467,8 @@ def read_pa(raw):
             continue
         lines = [" ".join(_HIDDEN.sub("", x).split()) for x in "".join(it["text"]).split("\n")]
         lines = [x for x in lines if x]
-        if not lines:
-            continue
+        if not lines and (plain(it["title"]) in MONTHS or re.fullmatch(r"20\d\d", plain(it["title"]))):
+            continue                                   # an empty month
         month = next((MONTHS[plain(x)] for x in reversed(it["path"]) if plain(x) in MONTHS), 0)
         year = next((x for x in it["path"] if re.fullmatch(r"20\d\d", x)), it["year"])
         section = f"{year}-{month:02d}" if year and month else ""
@@ -460,7 +499,10 @@ DATE_FIELD = {"CA": "notice date", "MD": "notice date", "WI": "received"}    # c
 
 def read(state, raw):
     try:
-        return READERS[state](raw)
+        rows = READERS[state](raw)
+        if not rows:
+            raise Unreadable("no notices in the page")
+        return rows
     except Unreadable:
         raise
     except Exception as e:                             # a broken file is a dropped copy, never a crash
@@ -468,24 +510,32 @@ def read(state, raw):
 
 
 # ------------------------------------------------------------------ the raw text, by a different route
+def _xlsx_cells(raw) -> list:
+    """Every row of every sheet as a list of cell texts, by regular expression."""
+    zf = zipfile.ZipFile(io.BytesIO(raw))
+    part = lambda n: zf.read(n).decode("utf-8", "replace")
+    text = lambda x: html.unescape("".join(re.findall(r"<t(?:\s[^>]*)?>([^<]*)</t>", x)))
+    shared = []
+    if "xl/sharedStrings.xml" in zf.namelist():
+        shared = [text(x) for x in re.findall(r"<si\b[^>]*>(.*?)</si>", part("xl/sharedStrings.xml"), re.S)]
+    out = []
+    for n in sorted(x for x in zf.namelist() if re.fullmatch(r"xl/worksheets/[^/]+\.xml", x)):
+        for row in re.split(r"<row\b", part(n))[1:]:
+            cells = []
+            for attrs, body in re.findall(r"<c\b([^>]*?)(?:/>|>(.*?)</c>)", row, re.S):
+                v = re.search(r"<v[^>]*>([^<]*)</v>", body)
+                if 't="s"' in attrs and v:
+                    cells.append(shared[int(v[1])])
+                else:
+                    cells.append(html.unescape(v[1]) if v else text(body))
+            out.append(cells)
+    return out
+
+
 def raw_text(state, raw) -> str:
     """Everything a person could see in the copy, by regular expression rather than by the reader."""
     if state in ("CA", "NJ"):
-        zf = zipfile.ZipFile(io.BytesIO(raw))
-        part = lambda n: zf.read(n).decode("utf-8", "replace")
-        text = lambda x: html.unescape("".join(re.findall(r"<t(?:\s[^>]*)?>([^<]*)</t>", x)))
-        shared = []
-        if "xl/sharedStrings.xml" in zf.namelist():
-            shared = [text(x) for x in re.findall(r"<si\b[^>]*>(.*?)</si>", part("xl/sharedStrings.xml"), re.S)]
-        out = []
-        for n in sorted(x for x in zf.namelist() if re.fullmatch(r"xl/worksheets/[^/]+\.xml", x)):
-            for attrs, body in re.findall(r"<c\b([^>]*?)(?:/>|>(.*?)</c>)", part(n), re.S):
-                v = re.search(r"<v[^>]*>([^<]*)</v>", body)
-                if 't="s"' in attrs and v:
-                    out.append(shared[int(v[1])])
-                else:
-                    out.append(html.unescape(v[1]) if v else text(body))
-        return " ".join(out)
+        return " ".join(c for row in _xlsx_cells(raw) for c in row)
     t = raw.decode("utf-8", "replace")
     t = re.sub(r"<!--.*?-->", " ", t, flags=re.S)
     t = re.sub(r"<(script|style)\b.*?</\1\s*>", " ", t, flags=re.S | re.I)
@@ -498,18 +548,43 @@ def squeeze(s) -> str:
     return re.sub(r"[\s*]+", "", plain(s))
 
 
-def row_in_text(state, row_cells, squeezed) -> bool:
-    """Does this whole row stand in the copy's text, its cells side by side and in order? In
-    Pennsylvania a label such as EFFECTIVE DATE: sits between cells, so a short gap is allowed there,
-    and the employer is the entry's title, which may be followed by other sites."""
-    cells = [squeeze(v) for f, v in row_cells if f not in MADE_UP and squeeze(v)]
+_TAG = r"<(?:[^>\"']|\"[^\"]*\"|'[^']*')*>"
+
+
+def _pa_parts(raw):
+    """(title, text up to the next title) for each entry title in the page source."""
+    t = re.sub(r"<(script|style)\b.*?</\1\s*>", " ", raw.decode("utf-8", "replace"), flags=re.S | re.I)
+    for part in re.split(r'class="cmp-accordion__title"', t)[1:]:
+        title, _, body = part.partition("</button>")
+        body = re.split(r'<div[^>]*class="cmp-accordion__item"', body)[0]
+        yield (html.unescape(re.sub(r"<[^>]*>", "", title.partition(">")[2])), html.unescape(re.sub(_TAG, " ", body)))
+
+
+def raw_rows(state, raw) -> list:
+    """Each row of the copy as the multiset of its squeezed cells, found without the reader.
+    For Pennsylvania: (title, text) of each entry."""
+    if state == "PA":
+        return [(squeeze(a), squeeze(b)) for a, b in _pa_parts(raw)]
+    if state in ("CA", "NJ"):
+        return [Counter(squeeze(c) for c in row) for row in _xlsx_cells(raw)]
+    t = re.sub(r"<!--.*?-->", " ", raw.decode("utf-8", "replace"), flags=re.S)
+    return [Counter(squeeze(html.unescape(re.sub(_TAG, " ", re.split(r"</t[dh]\s*>|</table", c, flags=re.I)[0])))
+                    for c in re.split(r"<t[dh]\b[^>]*>", r, flags=re.I)[1:])
+            for r in re.split(r"<tr\b", t, flags=re.I)[1:]]
+
+
+def row_in(state, row_cells, rows) -> bool:
+    """Does one row of the copy hold every cell of this notice?"""
+    cells = [(f, squeeze(v)) for f, v in row_cells if f not in MADE_UP and squeeze(v)]
     if not cells:
         return False
     if state != "PA":
-        return "".join(cells) in squeezed
-    rest = [squeeze(v) for f, v in row_cells if f not in MADE_UP + ("company", "note") and squeeze(v)]
-    return cells[0] in squeezed and bool(rest) and bool(
-        re.search(r"[^\d]{0,24}".join(re.escape(c) for c in rest) + (r"(?!\d)" if rest[-1][-1].isdigit() else ""), squeezed))
+        need = Counter(v for _, v in cells)
+        return any(not need - have for have in rows)
+    name = squeeze(dict(row_cells)["company"])
+    rest = [v for f, v in cells if f not in ("company", "note")]
+    rx = re.compile(r"[^\d]{0,24}".join(map(re.escape, rest)) + (r"(?!\d)" if rest and rest[-1][-1].isdigit() else ""))
+    return any(title == name and rx.search(body) for title, body in rows)
 
 
 def second_count(state, raw) -> int:
@@ -518,16 +593,8 @@ def second_count(state, raw) -> int:
     t = re.sub(r"<!--.*?-->", " ", t, flags=re.S)
     if state == "PA":
         # One per entry title that is not a year or month, plus one for each further site it lists.
-        t = re.sub(r'data-cmp-data-layer="[^"]*"', " ", t)
-        n = 0
-        for part in t.split('class="cmp-accordion__title"')[1:]:
-            title, _, body = part.partition("</button>")
-            title = plain(html.unescape(re.sub(r"<[^>]*>", "", title.partition(">")[2])))
-            body = html.unescape(re.sub(r"<[^>]*>", " ", re.split(r'<div[^>]*class="cmp-accordion__item"', body)[0]))
-            if title in MONTHS or re.fullmatch(r"20\d\d", title) or not _HIDDEN.sub("", body).strip():
-                continue
-            n += max(1, len(re.findall(r"(?<![\w(*])#?\s*AFFECTED\s*:", body)))
-        return n
+        return sum(max(1, len(re.findall(r"(?<![\w(*])#?\s*AFFECTED\s*:", body))) for title, body in _pa_parts(raw)
+                   if plain(title) not in MONTHS and not re.fullmatch(r"20\d\d", plain(title)))
     rows = re.split(r"<tr\b", t, flags=re.I)[1:]
     n = 0
     for r in rows:
@@ -541,7 +608,8 @@ def second_count(state, raw) -> int:
 
 
 def entry_test(state, copies):
-    """Section 3: each copy on its own. -> list of (passed, facts)."""
+    """Section 3: each copy on its own. -> list of (passed, facts). Also fails a copy whose rows the
+    evidence check could not find, since every change in it would then be thrown out unseen."""
     out = []
     for raw in copies:
         try:
@@ -550,9 +618,10 @@ def entry_test(state, copies):
             out.append((False, {"error": str(e)}))
             continue
         two = sum(sum(not is_blank(v) for f, v in r.cells if f not in ("company", "heading")) >= 2 for r in rows)
-        facts = {"notices": len(rows), "second_count": second_count(state, raw),
+        source = raw_rows(state, raw)
+        facts = {"notices": len(rows), "rows_not_found_whole": sum(not row_in(state, r.cells, source) for r in rows), "second_count": second_count(state, raw),
                  "no_employer": sum(not plain(r.company) for r in rows), "two_or_more_fields": two}
-        ok = (rows and facts["notices"] == facts["second_count"] and not facts["no_employer"]
+        ok = (rows and not facts["rows_not_found_whole"] and facts["notices"] == facts["second_count"] and not facts["no_employer"]
               and two * 100 >= 95 * len(rows))
         out.append((bool(ok), facts))
     return out

@@ -9,12 +9,16 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
   value is a completion, not an amendment. Going from a value to blank is reported as **blanked** and
   not counted.
 - A head-count cell is compared by the whole numbers in it. Wisconsin's bracketed change figure is ignored.
-- A date cell is compared by its dates. Other text in it matters only if it holds digits.
+- A date cell is compared by the different dates in it. Their order, and a date written twice, do not
+  matter. `12/1-12/15/26` is read as two dates. Other text in the cell matters only if it holds digits.
 - Lines under an employer name that start with `*` are notes, not part of the name.
 
 **Pairing**
 - A notice caught once in an unclear group stays unclear to the end and is never counted.
-- A near match needs at least one filled detail field.
+- A near match needs at least one filled detail field, and the same marks and update number.
+- A row that lost its notice date or other cells is still a notice. Blank rows, totals and footnotes are not.
+- An update row is tied to a notice only if the employer and the place both match.
+- Legal endings are taken only from the end of a name.
 - A changed notice date counts as an amendment in California, Maryland and Wisconsin. New Jersey's
   year and month posted and Pennsylvania's heading say where a notice is filed, not its date, so a
   change there is reported as a text correction.
@@ -22,14 +26,21 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
   that label is one notice, whatever it holds.
 
 **Copies**
+- A copy with no notices at all is unusable. Wisconsin copies from before 2026-11-11 are left out by date.
+- A missing detail column is left out of the comparison. A copy missing the employer, place or date
+  column is unusable.
 - Two or more partial copies in a row are all judged against the first later copy of normal size.
 - A notice seen in a copy dropped as partial or stale counts as having returned.
 
 **Changes**
 - If the last value of a field stood for under 3 days, the field is **too recent** and not counted,
   even if an earlier change stood for longer.
-- A list-wide edit, or a step where our fetching code changed, splits a notice's record in two. Each
-  side is judged alone.
+- A list-wide edit splits the record of the field it touched. A step where our fetching code changed
+  splits every field. Each side is judged alone.
+- Notices lost from an unclear group count toward the size of a bulk drop.
+- A rescission row adds nothing if the notice already carried the mark.
+- A mark is a word such as RESCINDED or UPDATED standing alone, in brackets, between stars or after a
+  dash, with at most a date, a number or a few plain words. "Acme (Withdrawal from California)" is a name.
 - Our fetching code is treated as changing for 24 hours after any commit to it. That covers every step
   from the first copies until 2026-07-31.
 - An update row that disappears while its notice stays is a reversal.
@@ -45,5 +56,17 @@ that counts **fewer** changes. Code: `studies/warn_changes/`.
 **Checking**
 - A notice's headline outcome is verified only through a case for that same outcome. If it fails, the
   notice is not moved down to a lesser outcome.
-- The evidence check looks for the whole row, its cells side by side and in order, in text taken from the
-  copy without the reader. A value found somewhere else on the page is not enough.
+- The evidence check works from the bytes without the reader. One row of the copy must hold every cell of
+  the notice. For a missing notice, the newer copy may not name the employer more often than the notices
+  still listed explain.
+- A notice that vanished and came back unchanged is still shown to the reviewer, as the rules define a
+  candidate, though it can never count.
+- Two notices with identical text at the same step share one case ID, so one label covers both.
+- The code refuses a second count or verdict in the same folder. A rerun in a new folder is a matter for
+  the log that section 7 requires.
+
+## Independent check
+
+On 2027-01-01 an AI reviewer that had not written the code ran about 60 invented histories through it and
+found ten faults. Seven would have counted changes that no state made. All ten are fixed and are now
+tests. No real copies were compared.

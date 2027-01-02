@@ -127,6 +127,7 @@ class Track:
     born: int
     seen: list = field(default_factory=list)      # [(usable copy index, Row)]
     flags: set = field(default_factory=set)
+    away: list = field(default_factory=list)      # [(first copy without it, last row)] before a return
     lost: int = None                              # index of the first usable copy without it
     update_of: object = None
 
@@ -162,7 +163,7 @@ class Study:
         self.use = choose(copies)
         self.checks = sorted(set(checks) | {c.at for c in copies if not c.why or c.sighting})
         self.tracks, self.cases, self.listwide, self.bulk = [], [], [], set()
-        self.step_rows = {}
+        self.out = {}                              # track index -> facts
         self.fetch_step = {i for i in range(1, len(self.use))
                            if any(self.use[i - 1].at < b and self.use[i].at > a for a, b in fetch_windows)}
         if self.use:
@@ -203,13 +204,13 @@ class Study:
     def _step(self, i, live, gone):
         new = self.use[i].rows
         pairs, unclear, lost, fresh, twins = pair([t.row for t in live], new)
-        nxt, changed, n_pairs = [], Counter(), 0
+        nxt, changed, n_pairs, group_lost = [], Counter(), 0, 0
         for a, b, how in pairs:
             t, r = live[a], new[b]
             n_pairs += 1
             before, after = _values(t.row, self.state), _values(r, self.state)
             for f in before:
-                changed[f] += before[f] != after[f]
+                changed[f] += before[f] != after[f] and rd.ABSENT not in (before[f], after[f])
             changed["rescinded mark"] += t.row.is_rescinded != r.is_rescinded
             t.seen.append((i, r))
             nxt.append(t)
@@ -222,6 +223,7 @@ class Study:
             for k in a[len(b):]:
                 live[k].lost = i
                 gone.append(live[k])
+                group_lost += 1
             for j in b[len(a):]:
                 t = Track(i, [(i, new[j])], {"unclear"})
                 self.tracks.append(t)
@@ -236,6 +238,7 @@ class Study:
         for a, b, how in back:
             t = waiting[a]
             t.flags.add("returned")
+            t.away.append((t.lost, t.row))
             t.lost = None
             t.seen.append((i, new[fresh[b]]))
             nxt.append(t)
@@ -260,8 +263,8 @@ class Study:
             if a in twins:
                 t.flags.add("duplicate")
             gone.append(t)
-        real = [a for a in lost if a not in twins]
-        if len(real) >= 5 and len(real) * 10 > len(live):
+        real = len([a for a in lost if a not in twins]) + group_lost
+        if real >= 5 and real * 10 > len(live):
             self.bulk.add(i)
         return nxt, gone
 
@@ -280,6 +283,7 @@ class Study:
             known = Counter(r for u in self.tracks if u.born < i for k, r in u.seen if k == i)
             here = Counter(r for r in newer.rows if who in rd.squeeze(r.text))
             c["others_paired"] = all(known[r] >= n for r, n in here.items())
+            c["named_by_rows"] = sum(n * rd.squeeze(r.text).count(who) for r, n in here.items())
         self.cases.append(c)
         return c
 
@@ -287,7 +291,6 @@ class Study:
         return i in self.fetch_step or any(w["step"] == i and w["field"] == f for w in self.listwide)
 
     def _judge(self):
-        self.out = {}                              # track index -> facts
         ties = defaultdict(list)
         for t in self.tracks:
             if t.born and (t.row.is_update or t.seen[0][1].update_no):
@@ -303,7 +306,7 @@ class Study:
         who = rd.employer_key(first.company)
         place = first.identity[1]
         same = [t for t in known if rd.employer_key(t.row.company) == who]
-        near = [t for t in same if t.row.identity[1] == place] or same
+        near = [t for t in same if t.row.identity[1] == place]
         if len(near) == 1:
             u.update_of = near[0]
             ties[id(near[0])].append(u)
@@ -313,6 +316,9 @@ class Study:
     def _field(self, t, f):
         """-> (outcome, step) for one counted field, and every step at which it changed."""
         seq = [(i, _values(r, self.state)[f], r) for i, r in t.seen]
+        seq = [x for x in seq if x[1] != rd.ABSENT]
+        if not seq:
+            return set(), []
         steps = [(a, b) for a, b in zip(seq, seq[1:]) if a[1] != b[1]]
         parts, cur = [], [seq[0]]
         for a, b in zip(seq, seq[1:]):
@@ -370,8 +376,9 @@ class Study:
             while marked[k - 1][1]:
                 k -= 1
             i = marked[k][0]
-            if self._broken("rescinded mark", i):
-                ev.add("fetch change" if i in self.fetch_step else "list-wide")
+            crossed = range(marked[k - 1][0] + 1, i + 1)
+            if any(self._broken("rescinded mark", x) for x in crossed):
+                ev.add("fetch change" if self.fetch_step & set(crossed) else "list-wide")
             elif self.shown_until(marked[-1][0]) - self.use[i].at >= LASTING:
                 counted["rescinded"].add(i)
             else:
@@ -404,6 +411,8 @@ class Study:
             c = self._case(t, "update row", i, base, r, older=self.use[at])
             if i in self.fetch_step:
                 ev.add("fetch change")
+            elif what == "rescinded" and base.is_rescinded:
+                ev.add("already rescinded")
             elif ends_early:
                 ev.add("reversal")
             elif self.shown_until(u.seen[-1][0]) - self.use[i].at >= LASTING:
@@ -411,6 +420,8 @@ class Study:
                 c["outcome"] = [what]
             else:
                 ev.add("too recent")
+        for i, row in t.away:                      # missing for a while, then back
+            self._case(t, "missing", i, row, None)["outcome"] = []
         if t.lost is not None:
             why = self._lost(t)
             c = self._case(t, "missing", t.lost, t.row, None)
@@ -472,7 +483,10 @@ class Study:
                 for e in f["events"] - {"returned", "duplicate"}:
                     n["event: " + e] += 1
             return dict(sorted(n.items()))
-        return {"copies": len(self.all), "used": len(self.use),
+        return {"gaps_over_7_days": [[a.isoformat(), b.isoformat()] for a, b in zip(self.checks, self.checks[1:])
+                                     if b - a > timedelta(days=7)],
+                "copies_missing_a_column": sum(any(v == rd.ABSENT for _, v in c.rows[0].details) for c in self.use),
+                "copies": len(self.all), "used": len(self.use),
                 "dropped": dict(Counter(c.why for c in self.all if c.why)),
                 "first": usable[0].isoformat() if usable else None, "last": usable[-1].isoformat() if usable else None,
                 "last_check": max(self.checks).isoformat() if self.checks else None,
@@ -485,13 +499,17 @@ class Study:
 
 
 # ------------------------------------------------------------------ section 8: evidence
-def evidence(case, older_text, newer_text):
-    """Section 8.1: are the values before and after really in the two copies? `older_text` and
-    `newer_text` come from read.raw_text, which does not use the reader."""
-    a, b = rd.squeeze(older_text), rd.squeeze(newer_text)
+def evidence(case, older_raw, newer_raw):
+    """Section 8.1: are the values before and after really in the two copies? Works from the bytes, by
+    regular expression, and never uses the reader."""
     st, who = case["state"], rd.squeeze(case["employer"])
-    if not who or not rd.row_in_text(st, case["older_cells"], a):
+    if not who or not rd.row_in(st, case["older_cells"], rd.raw_rows(st, older_raw)):
         return False
-    if case["event"] == "missing":    # its exact row is gone, and the name is gone or accounted for
-        return not rd.row_in_text(st, case["older_cells"], b) and (who not in b or case["others_paired"])
-    return rd.row_in_text(st, case["newer_cells"], b)
+    after = rd.raw_rows(st, newer_raw)
+    if case["event"] != "missing":
+        return rd.row_in(st, case["newer_cells"], after)
+    # A missing notice: its row is gone, and the page names the employer no more often than the rows
+    # that pair with other notices explain. A row the reader skipped would show up here.
+    named = rd.squeeze(rd.raw_text(st, newer_raw)).count(who)
+    return not rd.row_in(st, case["older_cells"], after) and (
+        named == 0 or (case["others_paired"] and named <= case["named_by_rows"]))

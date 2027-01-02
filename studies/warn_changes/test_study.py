@@ -20,7 +20,7 @@ def md(rows, junk=""):
     head = "".join(f"<th>{h}</th>" for h in ("Notice Date", "NAICS<br>Code", "Company", "Location", "Local Area",
                                              "Total<br>Employees", "Effective<br>Date", "Type"))
     body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
-    return f"<html><p>{junk}</p><table><tr>{head}</tr>{body}</table></html>".encode()
+    return f"<html><p>{junk}</p><table><tr>{head}</tr>{body}</table><p>Footer, 9 words.</p></html>".encode()
 
 
 def m(name, n=40, eff="12/01/2026", kind="Layoff", notice="08/15/2026", place="1 Main St"):
@@ -298,26 +298,131 @@ def test_new_jersey_and_pennsylvania_sections():
 
 
 # ------------------------------------------------------------------ checking, and the stop rule
-def test_evidence_is_looked_up_in_the_raw_text():
-    a, b = md(FILL + [m("Acme")]), md(FILL + [m("Acme", 41)])
+def test_evidence_is_looked_up_in_the_bytes():
+    a, b, none = md(FILL + [m("Acme")]), md(FILL + [m("Acme", 41)]), md(FILL)
     [c] = study([a, b]).cases
-    ta, tb = rd.raw_text("MD", a), rd.raw_text("MD", b)
-    assert c["counted"] and C.evidence(c, ta, tb) and not C.evidence(c, tb, tb) and not C.evidence(c, ta, ta)
-    [c] = study([a, md(FILL)]).cases
-    assert c["event"] == "missing" and C.evidence(c, ta, rd.raw_text("MD", md(FILL))) and not C.evidence(c, tb, ta)
-    both = md(FILL + [m("Acme"), m("Acme", place="7 High St", notice="08/18/2026")])
-    other = md(FILL + [m("Acme", place="7 High St", notice="08/18/2026")])
+    assert c["counted"] and C.evidence(c, a, b) and not C.evidence(c, b, b) and not C.evidence(c, a, a)
+    [c] = study([a, none]).cases
+    assert c["event"] == "missing" and C.evidence(c, a, none) and not C.evidence(c, b, none)
+    assert not C.evidence(c, a, md(FILL, "Acme is mentioned here")), "the page still names the employer"
+    site2 = m("Acme", place="7 High St", notice="08/18/2026")
+    both, other = md(FILL + [m("Acme"), site2]), md(FILL + [site2])
     [c] = study([both, other]).cases
-    assert c["counted"] and c["others_paired"] and C.evidence(c, rd.raw_text("MD", both), rd.raw_text("MD", other))
-    for st, raw in {"MD": a, "WI": wi([w("Acme"), w("UPDATE 1 - Bolt & Sons")]), "PA": pa({(2026, "June"): [p("Acme"), p("B")]}),
-                    "NJ": xlsx({"2026 WARN Notices": [["Company", "City", "Month Posted", "Effective Date",
-                                                      "Workforce Affected"], ["Acme &amp; Co", "Newark", "May", "46112", "7"]]})}.items():
-        text = rd.squeeze(rd.raw_text(st, raw))
-        for r in rd.read(st, raw):
-            assert rd.row_in_text(st, r.cells, text), (st, r.text)
-            wrong = tuple((f, v + "1" if f in ("employees", "affected", "workforce affected") else v) for f, v in r.cells)
-            assert not rd.row_in_text(st, wrong, text), (st, wrong)
+    assert c["counted"] and c["others_paired"] and C.evidence(c, both, other)
+    for st, raw in {"MD": a, "WI": wi([w("Acme"), w("UPDATE 1 - Bolt & Sons")]),
+                    "PA": pa({(2026, "June"): [p("Acme"), p("Bolt", n="77")]}),
+                    "NJ": xlsx({"2026 WARN Notices": [NJ_HEAD, ["Acme &amp; Co", "Newark", "May", "46112", "7"]]})}.items():
+        rows = rd.raw_rows(st, raw)
+        for x in rd.read(st, raw):
+            assert rd.row_in(st, x.cells, rows), (st, x.text)
+            wrong = tuple((f, v + "1" if f in ("employees", "affected", "workforce affected") else v) for f, v in x.cells)
+            assert not rd.row_in(st, wrong, rows), (st, wrong)
+    acme, bolt = rd.read("PA", pa({(2026, "June"): [p("Acme"), p("Bolt", n="77")]}))
+    mixed = (("company", "Acme"),) + tuple(x for x in bolt.cells if x[0] != "company")
+    assert not rd.row_in("PA", mixed, rd.raw_rows("PA", pa({(2026, "June"): [p("Acme"), p("Bolt", n="77")]})))
     assert "3" not in rd.raw_text("PA", pa({(2026, "June"): [("Acme", ["x"])]}))
+
+
+# ------------------------------------------------------------------ found by an independent check, 2027-01-01
+CA_HEAD = ["County/Parish", "Notice Date", "Processed Date", "Effective Date", "Company", "Layoff/ Closure",
+           "No. Of Employees", "Address", "Related Industry"]
+NJ_HEAD = ["Company", "City", "Month Posted", "Effective Date", "Workforce Affected"]
+
+
+def ca(rows, head=CA_HEAD):
+    full = [["Kern", str(46100 + i), "46113", "46200", f"Plant {i}", "Layoff Permanent", str(i + 5), f"{i} Elm St", "Retail"]
+            for i in range(8)] + rows
+    return xlsx({"Detailed WARN Report ": [["WARN Report"], head] + full})
+
+
+ACME = ["Kern", "46112", "46113", "46200", "Acme", "Layoff Permanent", "12", "1 A St", "Retail"]
+
+
+def test_a_row_that_lost_its_cells_is_not_a_removal():
+    bare = [ACME[0], "TBD"] + ACME[2:]
+    for st, a, b in (("CA", ca([ACME]), ca([bare])),
+                     ("NJ", xlsx({"2026 WARN Notices": [NJ_HEAD, ["Acme", "Newark", "May", "46112", "7"]] + [
+                         [f"P{i}", "Newark", "May", "46112", "5"] for i in range(8)]}),
+                      xlsx({"2026 WARN Notices": [NJ_HEAD, ["Acme", "", "", "", ""]] + [
+                          [f"P{i}", "Newark", "May", "46112", "5"] for i in range(8)]})),
+                     ("PA", pa({(2026, "June"): [p("Acme")] + [p(f"Plant {i}", first=f"{i} Elm") for i in range(8)]}),
+                      pa({(2026, "June"): [("Acme", [])] + [p(f"Plant {i}", first=f"{i} Elm") for i in range(8)]}))):
+        assert "removed" not in heads(study([a, b], st)), st
+
+
+def test_words_in_a_name_are_not_a_rescission():
+    for name in ("Acme (Withdrawal from California)", "Acme (Cancellation of Amazon contract)", "Withdrawn Brewing Co"):
+        assert not rd.take_marks(name)[1], name
+        assert "rescinded" not in heads(study([md(FILL + [m("Acme")]), md(FILL + [m(name)])])), name
+
+
+def test_every_way_a_state_might_write_rescinded():
+    for row in (m("Acme<br>* Rescinded 9/9/26"), m("Acme - Rescinded 9/9/26"), m("Acme (Rescinded 9/9/26)"),
+                m("Acme", kind="Rescinded"), m("Acme", n="Rescinded"), m("Acme", kind="Rescinded on 9/9/2026")):
+        assert heads(study([md(FILL + [m("Acme")]), md(FILL + [row])])) == {"rescinded": 1}, row
+    full = [p(f"Plant {i}", first=f"{i} Elm") for i in range(5)]
+    t, ls = p("Acme")
+    s = study([pa({(2026, "June"): full + [(t, ls)]}), pa({(2026, "June"): full + [(t, ls + ["*RESCINDED*"])]})], "PA")
+    assert heads(s) == {"rescinded": 1}
+
+
+def test_an_update_row_must_match_the_place_and_add_something():
+    base = [w(f"Mill {i}", got=f"8/{i + 1}/2026") for i in range(8)]
+    far = w("UPDATE 1 - Acme", "60", "9/5/2026", "AW")
+    far[1] = "Wausau"
+    assert not heads(study([wi(base + [w("Acme")]), wi(base + [w("Acme"), far])], "WI"))
+    gone = base + [w("Acme", code="RN")]
+    s = study([wi(gone), wi(gone + [w("UPDATE 1 - Acme", "50", "9/5/2026", "RN")])], "WI")
+    assert not heads(s), "it was already rescinded when first seen"
+    assert rd.employer_key("US Foods, Inc.") != rd.employer_key("Foods Co")
+
+
+def test_date_style_order_and_repeats_are_not_changes():
+    same = ["12/1/26-12/15/26", "12/1-12/15/26", "12/15/2026, 12/1/2026", "12/1/26, 12/15/26, 12/1/26"]
+    assert len({rd.dates(x) for x in same}) == 1, [rd.dates(x) for x in same]
+    assert rd.dates("12/20-1/5/27") == ("2026-12-20", "2027-01-05")
+
+
+def test_unclear_losses_count_toward_a_bulk_drop():
+    pair_ = [m("Acme", 10 + i) for i in range(4)]
+    s = study([md(FILL + pair_ + [m(f"Extra {i}", 70 + i) for i in range(4)]), md(FILL + [m("Acme", 99)])])
+    assert s.bulk and not heads(s)
+
+
+def test_a_rescission_gained_across_our_own_change_is_not_counted():
+    a, gone = md(FILL + [m("Acme")]), md(FILL + [m("*RESCINDED* Acme")])
+    s = study([a, md(FILL), gone], windows=[(T0 + timedelta(days=3), T0 + timedelta(days=4))])
+    assert not heads(s) and "fetch change" in about(s, "Acme")["events"]
+
+
+def test_columns_that_come_and_go():
+    a = ca([ACME])
+    more = ACME[:6] + ["13"] + ACME[7:]
+    head = CA_HEAD[:4] + ["New Column"] + CA_HEAD[4:]
+    wide = xlsx({"Detailed WARN Report ": [["WARN Report"], head] + [r[:4] + ["x"] + r[4:] for r in [
+        ["Kern", str(46100 + i), "46113", "46200", f"Plant {i}", "Layoff Permanent", str(i + 5), f"{i} Elm St", "Retail"]
+        for i in range(8)] + [more]]})
+    s = study([a, wide], "CA")
+    assert heads(s) == {"amended": 1} and all(C.evidence(c, a, wide) for c in s.cases)
+    cut = lambda rows: [r[:5] + r[6:] for r in rows]
+    narrow = xlsx({"Detailed WARN Report ": [["WARN Report"]] + cut([CA_HEAD] + [
+        ["Kern", str(46100 + i), "46113", "46200", f"Plant {i}", "Layoff Permanent", str(i + 5), f"{i} Elm St", "Retail"]
+        for i in range(8)] + [ACME])})
+    s = study([a, narrow, a], "CA")
+    assert not s.cases and s.totals()["copies_missing_a_column"] == 1
+
+
+def test_odd_histories_do_not_crash():
+    for pages in ([], [b""], [b"", b""], [md(FILL)], [md(FILL)] * 4):
+        s = study(pages)
+        assert not heads(s) and s.totals()["copies"] == len(pages)
+    assert C.Study("MD", [], [], ()).totals()["used"] == 0
+
+
+def test_a_vanish_and_return_is_shown_to_the_reviewer():
+    a = md(FILL + [m("Acme")])
+    [c] = study([a, md(FILL), a]).cases
+    assert c["event"] == "missing" and not c["counted"]
 
 
 def test_case_ids_follow_the_written_recipe():
@@ -329,7 +434,7 @@ def test_case_ids_follow_the_written_recipe():
 
 def _world(real, noise):
     cases = [{"id": f"{i:03d}", "notice": f"MD-{i}", "counted": i < real, "evidence": True} for i in range(real + noise)]
-    notices = [{"notice": f"MD-{i}", "state": "MD", "headline": "amended"} for i in range(real)]
+    notices = [{"notice": f"MD-{i}", "state": "MD", "headline": "amended", "from_start": i % 2 == 0} for i in range(real)]
     return cases, notices, {c["id"]: "real edit" if c["counted"] else "noise" for c in cases}
 
 
