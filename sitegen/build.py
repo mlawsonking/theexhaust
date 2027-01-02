@@ -377,10 +377,18 @@ def health_banner(root, collector):
         return (f"<strong>Stale data.</strong> The <code>{html.escape(collector)}</code> archive "
                 f"last stored successfully on {html.escape(last)} — {int(age)} hours ago. "
                 f"Everything below is the last archived vintage, not a live reading.")
+    held = rec.get("held_states") or []
+    parts = []
     if paused:
-        return (f"<strong>Partial coverage.</strong> Paused after repeated fetch failures and "
-                f"awaiting an operator decision: {html.escape(', '.join(map(str, paused)))}. "
-                f"Their pages show the last vintage archived before the pause.")
+        parts.append(f"Paused after repeated fetch failures and "
+                     f"awaiting an operator decision: {html.escape(', '.join(map(str, paused)))}. "
+                     f"Their pages show the last vintage archived before the pause.")
+    if held:
+        parts.append(f"Not being collected, pending an operator decision: "
+                     f"{html.escape(', '.join(map(str, held)))}. "
+                     f"Their pages show the last archived vintage.")
+    if parts:
+        return "<strong>Partial coverage.</strong> " + " ".join(parts)
     return None
 
 

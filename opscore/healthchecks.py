@@ -9,7 +9,10 @@ Design notes:
 - **Outcome-based:** collectors ping only after a validated snapshot is stored OR a same-hash dedupe
   (`unchanged` still pings success — see collectors/framework); a drift/failure withholds the ping.
   So the check's expected cadence == the *firing* cadence, and grace keys off the firing gap.
-- **Grace = 1.5 x the max gap between consecutive firings** (SPEC-03 §1: "cadence x over-scheduling").
+- **Grace = 1.5 x the max gap between consecutive firings, never below 36 h** (SPEC-03 §1: "cadence
+  x over-scheduling", "daily target -> 36 h grace"). The floor is measured, not guessed: replaying
+  2026-07-30..2027-01-01 run history, the old 12 h (ats-boards) and 18 h (warn) windows would have
+  sent 16 and 7 alarms, nearly all ordinary GitHub cron drift; 36 h sends 1 and 2, every one real.
   This tolerates exactly one skipped/drifted firing without a false alarm (GitHub cron drift is
   unbounded and skips silently — the whole point of over-scheduling) while still catching a true stop.
 - **Only create a check for a runner that is actually running.** A check for a not-yet-scheduled job
@@ -72,9 +75,12 @@ def _cron_max_gap_hours(cron: str) -> float:
     return max(gaps)
 
 
+MIN_GRACE_HOURS = 36
+
+
 def _grace_seconds(max_gap_hours: float) -> int:
-    """Grace = 1.5 x max firing gap, rounded to whole hours, floor 1h."""
-    hours = max(1, round(max_gap_hours * 1.5))
+    """Grace = 1.5 x max firing gap, rounded to whole hours, floor 36 h (SPEC-03 §1)."""
+    hours = max(MIN_GRACE_HOURS, round(max_gap_hours * 1.5))
     return int(hours * 3600)
 
 
@@ -127,12 +133,65 @@ def create_or_update_check(spec: dict, api_key: str) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def set_actions_secret(secret_name: str, value: str, repo: str | None = None) -> None:
-    """Store the ping URL as a GitHub Actions secret via the gh CLI (write-only; never printed)."""
+def list_checks(api_key: str) -> list[dict]:
+    req = urllib.request.Request(HC_API, headers={"X-Api-Key": api_key})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8")).get("checks", [])
+
+
+def pause_check(name: str, api_key: str) -> str:
+    """Pause (reversible, never delete) the one check with exactly this name. Once its collector
+    pings a new check, the old one would otherwise sit DOWN forever. Refuses on 0 or 2+ matches:
+    the project also holds checks that belong to other systems."""
+    hits = [c for c in list_checks(api_key) if c.get("name") == name]
+    if len(hits) != 1:
+        return f"NOT paused: {len(hits)} checks are named {name!r}"
+    url = hits[0].get("pause_url") or ""
+    if not url.startswith("https://healthchecks.io/"):
+        return "NOT paused: the API gave no pause link (is the key read-only?)"
+    req = urllib.request.Request(url, data=b"", method="POST", headers={"X-Api-Key": api_key})
+    with urllib.request.urlopen(req, timeout=30):
+        return "paused"
+
+
+def verify(workflows_dir: str, api_key: str) -> list[str]:
+    """Read the checks back. -> problems, empty when all match the plan (a write can report success
+    and still not have taken)."""
+    live = {c.get("name"): c for c in list_checks(api_key)}
+    bad = []
+    for s in collector_specs(workflows_dir):
+        c = live.get(s["name"])
+        if not c:
+            bad.append(f"{s['name']}: missing")
+        elif (c.get("schedule"), c.get("tz"), c.get("grace")) != (s["cron"], s["tz"], s["grace"]):
+            bad.append(f"{s['name']}: schedule or grace differs from the plan")
+        elif c.get("status") == "paused":
+            bad.append(f"{s['name']}: paused on healthchecks.io, so it guards nothing")
+        elif not c.get("channels"):
+            bad.append(f"{s['name']}: no notification channel, so it could never alert anyone")
+    return bad
+
+
+def waiting_for_first_ping(workflows_dir: str, api_key: str) -> list[str]:
+    """Collectors whose check has never been pinged. healthchecks.io never marks a `new` check down,
+    so until the first ping it guards nothing."""
+    status = {c.get("name"): c.get("status") for c in list_checks(api_key)}
+    return [s["collector"] for s in collector_specs(workflows_dir) if status.get(s["name"]) in (None, "new")]
+
+
+def is_up(collector: str, api_key: str) -> bool:
+    return any(c.get("name") == f"exhaust-collect-{collector}" and c.get("status") == "up"
+               for c in list_checks(api_key))
+
+
+def set_actions_secret(secret_name: str, value: str, repo: str | None = None,
+                       cwd: str | None = None) -> None:
+    """Store the ping URL as a GitHub Actions secret via the gh CLI (write-only; never printed).
+    Without `repo`, gh picks the repository from its working directory, so pass `cwd`."""
     cmd = ["gh", "secret", "set", secret_name]
     if repo:
         cmd += ["--repo", repo]
-    subprocess.run(cmd, input=value.encode("utf-8"), check=True)
+    subprocess.run(cmd, input=value.encode("utf-8"), check=True, cwd=cwd)
 
 
 def apply(workflows_dir: str, api_key: str, *, set_secrets: bool = True, repo: str | None = None) -> list[dict]:
@@ -144,7 +203,8 @@ def apply(workflows_dir: str, api_key: str, *, set_secrets: bool = True, repo: s
         ping_url = data.get("ping_url", "")
         secret_set = False
         if set_secrets and ping_url:
-            set_actions_secret(spec["secret"], ping_url, repo=repo)
+            set_actions_secret(spec["secret"], ping_url, repo=repo,
+                               cwd=os.path.abspath(workflows_dir))
             secret_set = True
         results.append({"collector": spec["collector"], "secret": spec["secret"],
                         "ping_url": ping_url, "grace": spec["grace"], "secret_set": secret_set})
