@@ -4,7 +4,7 @@
 
 > **Corrections, 2027-01-01. No result, pass mark or registration changes.** Several explanations
 > below are stronger than the evidence, including what recalls are "overwhelmingly" based on and what
-> the design "destroys"; the results-code commit is also misnamed ([C-004](../../CORRECTIONS.md)).
+> the design "destroys" ([C-004](../../CORRECTIONS.md)).
 > The scored set left out 77% of the positive weeks in the held-out years, which §4 does not say
 > ([C-005](../../CORRECTIONS.md)). Earlier work on this question is listed in the
 > [prior-art scan](prior-art-scan.md); see also [C-008](../../CORRECTIONS.md).
