@@ -6,7 +6,8 @@ static HTML to `site/dist/` for Cloudflare Pages (the covenant host; GitHub Page
 commercial use). Doctrine rendered into the site: never predict only measure · open methods ·
 receipts on every number · the scorecard is the moat (we grade ourselves in public).
 
-    python -m sitegen.build              # full site  -> site/dist/
+    python -m sitegen.build              # the public record site (sitegen/record.py) -> site/dist/
+    python -m sitegen.build --layoff-pages  # the older layoff/posting/feed site. OFF by default.
     python -m sitegen.build --placeholder  # ONE no-numbers pre-launch page -> site/dist/
 """
 from __future__ import annotations
@@ -602,14 +603,24 @@ def _version(root, data_file):
         {"warn.json": "warn-watch-v1", "postings.json": "posting-diff-v1"}[data_file]
 
 
+def _corrections_list(root):
+    """From CORRECTIONS.md, never typed here. This page used to say "None yet." whatever the truth."""
+    from sitegen import record
+    if not os.path.exists(os.path.join(root, "CORRECTIONS.md")):
+        return "<div class=card>No corrections file was found for this build.</div>"
+    _, entries = record.load_corrections(root)
+    return "<ul>" + "".join(
+        f'<li><a href="{REPO_URL}/blob/main/CORRECTIONS.md">{n}</a> · {day} · {html.escape(title)}</li>'
+        for n, day, title in entries) + "</ul>"
+
+
 def transparency(root):
-    corr = os.path.join(root, "site", "corrections.md")
     b = ["<h1>Transparency</h1>",
          "<p class=lede>Corrections and legal threats are published here, in full. A correction is a "
          "feature of a system that grades itself; a legal threat against receipts-attached "
          "public-interest measurement is answered in public.</p>",
-         "<h2>Corrections</h2><div class=card>None yet.</div>",
-         "<h2>Legal threats</h2><div class=card>None yet.</div>"]
+         "<h2>Corrections</h2>" + _corrections_list(root),
+         "<h2>Legal threats</h2><p>This page does not track them yet.</p>"]
     return page("Transparency", "".join(b), "transparency.html")
 
 
@@ -921,19 +932,32 @@ FULL_PAGES = ("index.html", "warn.html", "postings.html", "track-record.html", "
 FULL_DIRS = ("warn", "postings", "receipts")
 
 
-def build(root=".", out_dir=None, placeholder_mode=False):
+def _clear(out_dir, keep=()):
+    """Remove pages left by any other kind of build, so one cannot ship inside another."""
+    import shutil
+
+    from sitegen import record
+    for name in (set(FULL_PAGES) | set(record.PAGES)) - set(keep):
+        p = os.path.join(out_dir, name)
+        if os.path.exists(p):
+            os.remove(p)
+    for d in FULL_DIRS:
+        shutil.rmtree(os.path.join(out_dir, d), ignore_errors=True)
+
+
+def build(root=".", out_dir=None, placeholder_mode=False, layoff_pages=False):
+    """Default: the public record site. layoff_pages=True builds the older layoff, posting and feed
+    pages, which are kept but not published (docs: no live layoff site)."""
+    if placeholder_mode and layoff_pages:
+        raise ValueError("choose the placeholder or the layoff pages, not both")
     out_dir = out_dir or os.path.join(root, "site", "dist")
-    os.makedirs(out_dir, exist_ok=True)
-    if placeholder_mode:
-        import shutil
-        for name in FULL_PAGES:                      # clear a stale full build before publishing
-            p = os.path.join(out_dir, name)
-            if os.path.exists(p):
-                os.remove(p)
-        for d in FULL_DIRS:
-            shutil.rmtree(os.path.join(out_dir, d), ignore_errors=True)
-        pages = {"index.html": placeholder(root)}
+    if not layoff_pages:
+        from sitegen import record
+        # Every page is made before the old ones are touched: a refused build changes nothing.
+        pages = {"index.html": placeholder(root)} if placeholder_mode else record.render_all(root)
+        os.makedirs(out_dir, exist_ok=True)
         _write(out_dir, pages)
+        _clear(out_dir, keep=pages)
         return out_dir, sorted(pages)
 
     warn_data = _load(root, "warn.json", {"states": []})
@@ -958,16 +982,30 @@ def build(root=".", out_dir=None, placeholder_mode=False):
         pages[a["receipt"]] = receipt_page(root, a)
     pages["feed.xml"] = feeds.rss(arts)
     pages["feed.json"] = feeds.json_feed(arts)
+    os.makedirs(out_dir, exist_ok=True)
+    _clear(out_dir)
     _write(out_dir, pages)
     return out_dir, sorted(pages)
 
 
 def _write(out_dir, pages):
-    for name, text in pages.items():
-        p = os.path.join(out_dir, name.replace("/", os.sep))
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(text)
+    """Write everything beside the old pages first, then swap. A full disk or a crash while writing
+    leaves the old site whole."""
+    staged = []
+    try:
+        for name, text in pages.items():
+            p = os.path.join(out_dir, name.replace("/", os.sep))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            staged.append((p + ".new", p))
+            with open(p + ".new", "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+    except BaseException:
+        for tmp, _ in staged:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        raise
+    for tmp, p in staged:
+        os.replace(tmp, p)
 
 
 if __name__ == "__main__":
@@ -975,8 +1013,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--placeholder", action="store_true",
                     help="emit ONLY the no-numbers pre-launch page (the live theexhaust.org build)")
+    ap.add_argument("--layoff-pages", action="store_true",
+                    help="build the older layoff, posting and feed pages instead (off by default)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
-    d, names = build(".", out_dir=args.out, placeholder_mode=args.placeholder)
+    d, names = build(".", out_dir=args.out, placeholder_mode=args.placeholder,
+                     layoff_pages=args.layoff_pages)
     print(("wrote placeholder: " if args.placeholder else "wrote ") + f"{len(names)} page(s) to {d}"
           f" -> {', '.join(names)}")
