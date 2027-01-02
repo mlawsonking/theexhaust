@@ -1,5 +1,8 @@
 """Deposit tools. Offline. Run:  python -m deposit.test_deposit"""
+import csv
 import hashlib
+import io
+import json
 import pathlib
 import re
 import tempfile
@@ -45,10 +48,25 @@ def test_terms_and_rules_agree():
 
 
 def test_site_offers_downloads_only_for_files_the_deposit_includes():
-    import json
     cols = json.loads((B.REPO / "catalogue" / "collections.json").read_text(encoding="utf-8"))["collections"]
     rules = B.rules()
     assert {c["id"] for c in cols if c["copy_terms"] == "allowed"} == {c for c in rules if rules[c]["include"]}
+
+
+def test_every_collection_has_exactly_one_rule():
+    cols = json.loads((B.REPO / "catalogue" / "collections.json").read_text(encoding="utf-8"))["collections"]
+    assert sorted(c["id"] for c in cols) == sorted(B.rules())
+
+
+def test_known_gaps_names_every_set_aside_file():
+    cols = json.loads((B.REPO / "catalogue" / "collections.json").read_text(encoding="utf-8"))["collections"]
+    rows = list(csv.DictReader(io.StringIO((B.REPO / "catalogue" / "index.csv").read_text(encoding="utf-8"))))
+    aside = B.set_aside(rows)
+    text = B.known_gaps(cols, B.rules(), aside)
+    assert sum(aside.values()) == sum(r["manifest"] != "yes" for r in rows) > 0
+    assert text.count("- Set aside: ") == len(aside)
+    bare = [{k: v for k, v in c.items() if k != "set_aside"} for c in cols]
+    _raises(B.PackageError, lambda: B.known_gaps(bare, B.rules(), aside))
 
 
 def test_a_wrong_file_is_refused_and_not_kept():

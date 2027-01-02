@@ -3,6 +3,9 @@
 Read on 2027-01-01. This is a layperson's reading, not legal advice. **Included** means the raw files
 are in `data/`. For the rest, `INDEX.csv` still gives fingerprints, times and addresses.
 
+Leaving a file out of this package does not make it private. The public archive at
+`archive.theexhaust.org` already serves every file in `INDEX.csv`, including those left out here.
+
 "Seen directly" means the words were read on the live page. "Read through a tool" means an AI tool
 reported them, so check the page before relying on them.
 
@@ -12,7 +15,7 @@ reported them, so check the page before relying on them.
 |---|---|---|
 | CMS nursing-home citations and staffing | CMS calls CMS.gov ["a public domain web site"](https://www.cms.gov/about-cms/web-policies-important-links/about-website/link-to-us). Works by US government staff have no US copyright (17 USC 105). | CMS page seen directly. The data pages themselves state no licence. Some older staffing entries in the federal catalogue were reported as "other licence". |
 | CPSC recalls | The [federal catalogue](https://catalog.data.gov/dataset/recalls-api) labels the agency's recall data US public domain. | Seen directly, but for the agency's data service, not the spreadsheet we save. Its own policy page refused our request and we did not retry. |
-| FDIC failed banks | [FDIC](https://archive.fdic.gov/Content%20and%20Copyright): information made by or for the US government on that site is public domain and may be copied. It asks to be acknowledged. **Source: Federal Deposit Insurance Corporation.** | Seen directly, on FDIC's archive site. |
+| FDIC failed banks | [FDIC](https://archive.fdic.gov/Content%20and%20Copyright): information made by or for the US government on that site is public domain and may be copied. It asks to be acknowledged. **Source: Federal Deposit Insurance Corporation.** | Seen directly, on FDIC's archive site. We save from its data service, `api.fdic.gov`, and assume the same terms. |
 | New Jersey layoff notices | [State terms](https://www.nj.gov/nj/legal.shtml): anyone may copy or distribute State information found there, unless an item says otherwise. | Seen directly. The state does not promise that nobody else has rights in it. |
 
 ## Left out

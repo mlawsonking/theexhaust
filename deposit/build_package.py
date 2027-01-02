@@ -29,7 +29,7 @@ if str(REPO) not in sys.path:
 from deposit import fetch as F  # noqa: E402
 
 # A list of what goes in, so a new folder in the repository cannot slip into a permanent record.
-CODE = ["CORRECTIONS.md", "CITATION.cff", "requirements.txt", "retrocast", "catalogue", "studies", "deposit"]
+CODE = ["CORRECTIONS.md", "CITATION.cff", "requirements.txt", "indexes", "retrocast", "catalogue", "studies", "deposit"]
 TOP = {"deposit/README.md": "README.md", "deposit/TERMS.md": "TERMS.md", "CITATION.cff": "CITATION.cff",
        "CORRECTIONS.md": "CORRECTIONS.md", "catalogue/index.csv": "INDEX.csv"}
 
@@ -57,7 +57,20 @@ def choose(rows, allowed):
     return out
 
 
-def known_gaps(collections, allowed):
+def set_aside(rows):
+    """{collection id: number of files kept but not counted}"""
+    n = {}
+    for r in rows:
+        if r["collection"].startswith("quarantine/"):
+            c = r["collection"][len("quarantine/"):]
+            n[c] = n.get(c, 0) + 1
+    return n
+
+
+def known_gaps(collections, allowed, aside):
+    unexplained = [c["id"] for c in collections if aside.get(c["id"]) and not c.get("set_aside")]
+    if unexplained or set(aside) - {c["id"] for c in collections}:
+        raise PackageError(f"set-aside files with no explanation in collections.json: {unexplained or aside}")
     lines = ["# Known gaps", "",
              "Made from `code/catalogue/collections.json` when this package was built. Dates, counts and "
              "sizes for every file are in `INDEX.csv`.", "",
@@ -68,7 +81,10 @@ def known_gaps(collections, allowed):
         lines += [f"## {c['title']} (`{c['id']}`)", "", c["about"], "",
                   ("**Raw files: included.** " if a["include"] else "**Raw files: not included.** ")
                   + a["reason"] + ".", ""]
-        lines += [f"- {g}" for g in c["gaps"]] or ["- None known."]
+        gaps = list(c["gaps"])
+        if aside.get(c["id"]):
+            gaps.append(f"Set aside: {aside[c['id']]} {c['set_aside']} They are not in this package.")
+        lines += [f"- {g}" for g in gaps] or ["- None known."]
         lines.append("")
     return "\n".join(lines)
 
@@ -96,7 +112,7 @@ def build(out, with_data=False, get=F.download, commit="HEAD", log=print):
         (out / dst).write_bytes((out / "code" / src).read_bytes())
     (out / "COMMIT.txt").write_text(f"https://github.com/mlawsonking/theexhaust/commit/{sha}\n",
                                     encoding="utf-8", newline="\n")
-    (out / "KNOWN-GAPS.md").write_text(known_gaps(cols, allowed), encoding="utf-8", newline="\n")
+    (out / "KNOWN-GAPS.md").write_text(known_gaps(cols, allowed, set_aside(rows)), encoding="utf-8", newline="\n")
     if with_data:
         F.fetch([(r["key"], r["sha256"], out / "data" / r["key"]) for r in picked], get=get, log=log)
 

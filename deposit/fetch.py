@@ -8,8 +8,8 @@ Files come from a deposit's own `data/` folder if there is one (--data), otherwi
 archive address. Every file is unpacked and its SHA-256 compared with the one written down when the
 test or study was fixed. One mismatch stops the run and nothing bad is kept.
 
-The vehicle-recall test needs NHTSA's complaints file, which holds personal details. We do not hand
-it out, so this tool does not fetch it.
+The vehicle-recall test needs NHTSA's complaints file, which holds personal details. This tool
+does not fetch it. Our saved copy is in the public archive and the report gives its address.
 """
 from __future__ import annotations
 
