@@ -2,6 +2,12 @@
 
 Retrocasts that were pre-registered and then **failed their pre-registered bars, or were abandoned**, are published here with a short autopsy: what was tried, why it didn't clear the bar, what that implies. Publishing failures is doctrine (SPEC-08 §2) — a killed index with a public autopsy builds exactly the calibrated trust the scorecard exists to build, and it is the anti-ShadowStats tell.
 
+> **Corrections, 2027-01-01. No result, pass mark or registration changes.** For the nursing-home
+> entry: CMS does keep dated copies back to 2019, so "the reason a v2 will be better is that we
+> started collecting" is wrong; a required second run went unmentioned; and some causes given are
+> untested. For the vehicle-recall entry: the causes given go further than what was measured. Details
+> in [CORRECTIONS.md](../CORRECTIONS.md), C-001 to C-005.
+
 ---
 
 ## Hospital/Care Distress — v1 · **DEAD** · registered 2026-07-29 (`d6b78c3`), scored 2026-07-30
