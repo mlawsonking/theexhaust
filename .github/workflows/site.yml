@@ -9,8 +9,11 @@ name: site
 #             fully inspectable without inventing a deploy path.
 #   * ⚑ #219  Whether The Exhaust's first public number should be its own failed retrocast. Until
 #             that is decided, `mode` defaults to `placeholder` — the one no-numbers page the
-#             operator already approved (W-005b). `full` publishes the launch surfaces and must be
-#             chosen deliberately, by hand.
+#             operator already approved (W-005b).
+#
+# Modes. `record` is the small static record (archive, two failed tests, corrections, status). It
+# reads only files in this repository: no archive access, no secrets, no commit. `layoff-pages` is the
+# older layoff/posting/feed site; it is kept for inspection and CANNOT be deployed from here.
 #
 # There is NO cron here on purpose: a scheduled full-site publish would decide ⚑ #219 by default,
 # and nothing in this project publishes because a timer said so. Add the cron when the gate lands.
@@ -18,10 +21,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "placeholder = the approved no-numbers page · full = the launch surfaces (needs #219)"
+        description: "placeholder = the approved no-numbers page · record = the static record (needs #219 to deploy) · layoff-pages = old pages, inspection only"
         required: true
         type: choice
-        options: [placeholder, full]
+        options: [placeholder, record, layoff-pages]
         default: placeholder
       deploy:
         description: "Deploy to Cloudflare Pages (requires #217). Off = build + upload artifact only."
@@ -54,19 +57,26 @@ jobs:
       - name: Install deps
         run: pip install -r requirements.txt
 
+      - name: Refuse to deploy the layoff pages
+        if: inputs.deploy && inputs.mode == 'layoff-pages'
+        run: |
+          echo "::error::The layoff pages are off. They can be built here for inspection, not deployed."
+          exit 1
+
       - name: Full suite (no deploy on a red suite)
         run: python ci/run_all.py
 
       - name: Compile artifacts from the archive
+        if: inputs.mode == 'layoff-pages'
         run: python -m artifacts.compile --days 21
 
       - name: Build site (${{ inputs.mode }})
         run: |
-          if [ "${{ inputs.mode }}" = "full" ]; then
-            python -m sitegen.build
-          else
-            python -m sitegen.build --placeholder
-          fi
+          case "${{ inputs.mode }}" in
+            record)       python -m sitegen.build ;;
+            layoff-pages) python -m sitegen.build --layoff-pages ;;
+            *)            python -m sitegen.build --placeholder ;;
+          esac
 
       - name: Show what would publish
         run: |
@@ -81,7 +91,7 @@ jobs:
           retention-days: 14
 
       - name: Persist receipts bundles (the public evidence record)
-        if: inputs.mode == 'full'
+        if: inputs.mode == 'layoff-pages'
         run: |
           # Every published number's evidence lands in git, so the record of WHAT WAS PUBLISHED
           # WHEN is timestamped by something we do not control. Mirrors the W-002b collector-state

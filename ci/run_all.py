@@ -29,6 +29,8 @@ STEPS = [
     ("retrocast hc v1",       ["-m", "retrocast.tests.test_hospital_care_v1"]),
     ("artifacts",             ["-m", "artifacts.tests.test_artifacts"]),
     ("sitegen",               ["-m", "sitegen.tests.test_site"]),
+    ("record site",           ["-m", "sitegen.tests.test_record"]),
+    ("catalogue",             ["-m", "catalogue.test_index"]),
     ("engines",               ["-m", "engines.tests.test_engines"]),
     ("resolver",              ["-m", "resolver.tests.test_resolver"]),
 ]

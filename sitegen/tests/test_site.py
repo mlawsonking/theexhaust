@@ -14,7 +14,7 @@ PAGES = {"index.html", "warn.html", "postings.html", "track-record.html", "retro
 
 
 def test_site_builds(tmp_path):
-    out, names = build.build(".", out_dir=str(tmp_path / "dist"))
+    out, names = build.build(".", out_dir=str(tmp_path / "dist"), layoff_pages=True)
     # site/data/ is a rebuildable derived layer and is gitignored, so a clean checkout builds the
     # narrative pages plus empty-state index pages. Sub-pages appear only when data is compiled.
     assert PAGES <= set(names), PAGES - set(names)
@@ -118,7 +118,7 @@ def test_placeholder_clears_a_stale_full_build(tmp_path):
     """A full build left in the output dir must not survive into a placeholder deploy — otherwise
     an unlaunched page ships by accident (site/dist/ is gitignored and really does hold one locally)."""
     dist = str(tmp_path / "dist")
-    build.build(".", out_dir=dist)                            # full site first
+    build.build(".", out_dir=dist, layoff_pages=True)                            # full site first
     assert os.path.exists(os.path.join(dist, "methodology.html"))
     build.build(".", out_dir=dist, placeholder_mode=True)
     assert os.listdir(dist) == ["index.html"]
@@ -157,7 +157,7 @@ def _fixture_site(tmp_path, removed_posting_url="u1"):
     fx._archive(storage, "ats-boards/greenhouse/acme", date(2026, 7, 29), "b.json",
                 json.dumps({"jobs": [{"id": 2, "title": "Designer", "absolute_url": "u2"}]}).encode())
     ac.compile_all(storage, root, days=7, today=date(2026, 7, 29), code_ref="cafe1234")
-    out, names = build.build(root, out_dir=os.path.join(root, "dist"))
+    out, names = build.build(root, out_dir=os.path.join(root, "dist"), layoff_pages=True)
     return root, out, names
 
 
@@ -170,7 +170,7 @@ def _write_data(root, name, doc):
 
 
 def _rebuild(root, sub="dist_x"):
-    return build.build(root, out_dir=os.path.join(root, sub))
+    return build.build(root, out_dir=os.path.join(root, sub), layoff_pages=True)
 
 
 def _refuses(root, exc, sub):
@@ -286,7 +286,7 @@ def test_an_unreceipted_number_refuses_to_render(tmp_path):
     b["inputs"] = []
     json.dump(b, open(bp, "w", encoding="utf-8"))
     try:
-        build.build(root, out_dir=os.path.join(root, "dist2"))
+        build.build(root, out_dir=os.path.join(root, "dist2"), layoff_pages=True)
     except build.UnreceiptedNumber as e:
         assert victim["id"] in str(e)
     else:
@@ -335,7 +335,7 @@ def test_stale_archive_says_so_on_the_page(tmp_path):
               open(os.path.join(hdir, "warn.json"), "w", encoding="utf-8"))
     banner = build.health_banner(root, "warn")
     assert banner and "Stale data" in banner and "2026-01-01" in banner
-    out2, _ = build.build(root, out_dir=os.path.join(root, "dist3"))
+    out2, _ = build.build(root, out_dir=os.path.join(root, "dist3"), layoff_pages=True)
     assert "Stale data" in open(os.path.join(out2, "warn.html"), encoding="utf-8").read()
 
     json.dump({"collectors": {"warn": {"last_success": "2026-01-01T00:00:00Z",
@@ -504,7 +504,7 @@ def test_track_record_publishes_both_real_failures_with_their_evidence():
     over-precise digits. This is the tripwire on the project's stated moat."""
     import tempfile
     with tempfile.TemporaryDirectory() as d:
-        out, _ = build.build(".", out_dir=os.path.join(d, "dist"))
+        out, _ = build.build(".", out_dir=os.path.join(d, "dist"), layoff_pages=True)
         tr = open(os.path.join(out, "track-record.html"), encoding="utf-8").read()
 
     cards = build._scorecards(".")
