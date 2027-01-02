@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from datetime import date, timedelta
 
 from opscore import gates, orphan, report, weekly
@@ -265,9 +266,9 @@ def test_merged_health_per_collector_plus_legacy(tmp_path):
 # ------------------------------------------------------------------ healthchecks provisioning
 def test_healthchecks_cron_gap_and_grace():
     from opscore import healthchecks as hc
-    # ats 3x/day (01/09/17): 8h max gap -> grace 12h
+    # ats 3x/day (01/09/17): 8h max gap -> 1.5x is 12h, lifted to the 36h floor (SPEC-03 §1)
     assert abs(hc._cron_max_gap_hours("13 1,9,17 * * *") - 8.0) < 1e-6
-    assert hc._grace_seconds(8.0) == 12 * 3600
+    assert hc._grace_seconds(8.0) == 36 * 3600
     # Mon+Thu (recalls/cms): Thu->Mon is the 4d (96h) gap -> grace 6d
     assert abs(hc._cron_max_gap_hours("29 6 * * 1,4") - 96.0) < 1e-6
     assert hc._grace_seconds(96.0) == 144 * 3600
@@ -293,8 +294,8 @@ def test_healthchecks_collector_specs_match_workflows():
     assert specs["nhtsa-recalls"]["secret"] == "HC_NHTSA_RECALLS"
     assert specs["warn"]["secret"] == "HC_WARN"                # C2 WARN fleet = one shared logical check
     assert specs["cms-pbj"]["secret"] == "HC_CMS_PBJ"          # C1 staffing fleet = one shared check
-    assert specs["ats-boards"]["grace"] == 12 * 3600           # 8h firing gap -> 12h grace
-    assert specs["warn"]["grace"] == 18 * 3600                 # 12h firing gap (2x/day) -> 18h grace
+    assert specs["ats-boards"]["grace"] == 36 * 3600           # 8h firing gap -> the 36h floor
+    assert specs["warn"]["grace"] == 36 * 3600                 # 12h firing gap (2x/day) -> the 36h floor
     assert specs["fdic-failures"]["grace"] == 252 * 3600       # weekly -> 10.5d grace
     for s in specs.values():
         assert s["channels"] == "*" and s["name"].startswith("exhaust-collect-")
@@ -565,6 +566,294 @@ def test_gate_slug_must_be_filename_safe(tmp_path):
     g = gates.new_gate(pend, "warn-fetch-3x-CA", "T", "source", by="t", what="w", options="A / B",
                        created=date(2026, 7, 28))
     assert len(gates.load_pending(pend)) == 1 and g.slug == "warn-fetch-3x-CA"
+
+
+# ------------------------------------------------------------------ state commit decision (W-007d)
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _record(action="unchanged", unit_action="unchanged", stamp="a", unit_extra=None, **extra):
+    unit = {"last_action": unit_action, "last_hash": "h1", "last_success": stamp, "last_run": stamp}
+    unit.update(unit_extra or {})
+    node = {"last_action": action, "git_ref": stamp, "last_success": stamp, "states": {"CA": unit}}
+    node.update(extra)
+    return json.dumps({"generated": stamp, "collectors": {"warn": node}})
+
+
+def test_statediff_skips_only_when_nothing_but_timestamps_moved():
+    """W-007d: a collector that recovered reports "unchanged", and the workflow skipped the commit on
+    that word alone, so main kept saying quarantined/paused after the fault was over."""
+    from opscore import statediff
+    healthy = _record()
+    assert statediff.needs_commit(healthy, _record(stamp="b")) is False       # timestamps + git_ref
+    assert statediff.needs_commit(_record(action="stored", unit_action="stored"),
+                                  _record(stamp="b")) is False                # stored -> unchanged
+    for before in (_record(action="quarantined", unit_action="quarantined-fetch"),
+                   _record(unit_action="quarantined-drift"),
+                   _record(unit_action="error"),
+                   _record(unit_action="paused", unit_extra={"paused": True}),
+                   _record(unit_extra={"drift_streak": 2}),
+                   _record(needs_gate="warn-fetch-3x-CA"),
+                   _record(ambiguous_quarters=["2026Q2"])):
+        assert statediff.needs_commit(before, healthy) is True, before
+    assert statediff.needs_commit(healthy, _record(unit_extra={"last_hash": "h2"})) is True
+    two = json.loads(healthy)
+    two["collectors"]["warn"]["states"]["NY"] = {"last_action": "unchanged"}
+    assert statediff.needs_commit(healthy, json.dumps(two)) is True           # new unit
+    assert statediff.needs_commit(healthy, _record(added_later=1)) is True    # unknown field counts
+    for bad in (None, "", "{not json"):
+        assert statediff.needs_commit(bad, healthy) is True
+        assert statediff.needs_commit(healthy, bad) is True
+
+
+def test_statediff_cli_compares_with_the_committed_file(tmp_path):
+    """The workflow runs it as a module against HEAD; it must print exactly skip or commit."""
+    import subprocess, sys
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    def verdict():
+        env = {**os.environ, "PYTHONPATH": _ROOT}
+        r = subprocess.run([sys.executable, "-m", "opscore.statediff", "warn.json"], cwd=tmp_path,
+                           env=env, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+
+    git("init", "-q")
+    git("config", "user.name", "t")
+    git("config", "user.email", "t@example.test")
+    git("config", "commit.gpgsign", "false")
+    f = tmp_path / "warn.json"
+    f.write_text(_record(action="quarantined", unit_action="quarantined-fetch"), encoding="utf-8")
+    assert verdict() == "commit"                                   # nothing committed yet
+    git("add", "warn.json")
+    git("commit", "-q", "-m", "state")
+    f.write_text(_record(stamp="b"), encoding="utf-8")
+    assert verdict() == "commit"                                   # recovery
+    git("commit", "-q", "-am", "recovered")
+    f.write_text(_record(stamp="c"), encoding="utf-8")
+    assert verdict() == "skip"
+
+
+def _run_bodies(text):
+    """The shell text of every `run:` step in a workflow file."""
+    bodies, indent = [], None
+    for line in text.splitlines():
+        depth = len(line) - len(line.lstrip())
+        if indent is not None and (not line.strip() or depth > indent):
+            bodies[-1] += line + "\n"
+            continue
+        indent = None
+        stripped = line.strip().removeprefix("- ")
+        if stripped.startswith("run:"):
+            bodies.append(stripped[4:] + "\n")
+            indent = depth
+    return bodies
+
+
+def test_collector_workflow_persist_step():
+    """W-007d + branch safety: the unchanged branch must ask statediff (committing on any failure),
+    and state goes to the run's own branch, never a hard-coded main."""
+    path = os.path.join(_ROOT, ".github", "workflows", "_collector.yml")
+    with open(path, encoding="utf-8") as f:
+        bodies = _run_bodies(f.read())
+    assert bodies and not any("${{" in b for b in bodies)
+    persist = next(b for b in bodies if "ops/state/health/" in b)
+    code = "\n".join(l.strip() for l in persist.splitlines() if not l.strip().startswith("#"))
+    assert 'if [ "${action}" = "unchanged" ]; then\nverdict=$(python -m opscore.statediff "$f" || echo commit)' in code
+    assert 'if [ "${verdict}" = "skip" ]; then' in code
+    assert "HEAD:main" not in code
+    assert 'branch="${GITHUB_REF_NAME:?}"' in code
+    assert 'git push origin "HEAD:refs/heads/${branch}"' in code
+    assert 'git pull --rebase --autostash origin "${branch}"' in code
+
+
+# ------------------------------------------------------------------ healthchecks cut-over
+@contextmanager
+def _patched(obj, **attrs):
+    missing = object()
+    old = {k: getattr(obj, k, missing) for k in attrs}
+    for k, v in attrs.items():
+        setattr(obj, k, v)
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            if v is missing:
+                delattr(obj, k)
+            else:
+                setattr(obj, k, v)
+
+
+def test_pause_check_only_pauses_one_exact_healthchecks_match():
+    """The healthchecks project also holds other systems' checks: pausing the wrong one, or posting
+    the key to a foreign URL, must be impossible."""
+    import urllib.request
+    from opscore import healthchecks as hc
+    posted = []
+
+    @contextmanager
+    def urlopen(req, timeout=None):
+        posted.append((req.full_url, req.get_method()))
+        yield None
+
+    good = {"name": "theexhaust", "pause_url": "https://healthchecks.io/api/v3/checks/x/pause"}
+    other = {"name": "theexhaust-other", "pause_url": "https://healthchecks.io/api/v3/checks/y/pause"}
+    with _patched(urllib.request, urlopen=urlopen):
+        for checks in ([other], [good, dict(good)],
+                       [{"name": "theexhaust", "pause_url": "https://evil.example.com/pause"}],
+                       [{"name": "theexhaust"}]):
+            with _patched(hc, list_checks=lambda key, c=checks: c):
+                assert hc.pause_check("theexhaust", "k").startswith("NOT paused"), checks
+        assert posted == []
+        with _patched(hc, list_checks=lambda key: [other, good]):
+            assert hc.pause_check("theexhaust", "k") == "paused"
+    assert posted == [(good["pause_url"], "POST")]
+
+
+def _live_checks(hc):
+    specs = hc.collector_specs(os.path.join(_ROOT, ".github", "workflows"))
+    return [{"name": s["name"], "schedule": s["cron"], "tz": s["tz"], "grace": s["grace"],
+             "channels": "c1", "status": "up"} for s in specs]
+
+
+def test_verify_reports_missing_and_wrong_checks():
+    """A write can report success and still not take: verify reads the checks back."""
+    from opscore import healthchecks as hc
+    wf = os.path.join(_ROOT, ".github", "workflows")
+    live = _live_checks(hc)
+    with _patched(hc, list_checks=lambda key: live):
+        assert hc.verify(wf, "k") == []
+    with _patched(hc, list_checks=lambda key: [{**live[0], "status": "paused"}] + live[1:]):
+        assert ["guards nothing" in p for p in hc.verify(wf, "k")] == [True]
+    gone, wrong = live[0]["name"], live[1]["name"]
+    broken = [{**live[1], "grace": 3600}] + live[2:]
+    with _patched(hc, list_checks=lambda key: broken):
+        problems = hc.verify(wf, "k")
+    assert len(problems) == 2
+    assert any(gone in p and "missing" in p for p in problems) and any(wrong in p for p in problems)
+
+
+def _run_setup(argv, live, calls=None):
+    """Run ops/setup/healthchecks_setup.py with every network call stubbed -> (rc, output, paused)."""
+    import contextlib, importlib.util, io
+    from opscore import healthchecks as hc
+    spec = importlib.util.spec_from_file_location(
+        "hc_setup", os.path.join(_ROOT, "ops", "setup", "healthchecks_setup.py"))
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    paused, out = [], io.StringIO()
+    old = os.environ.get("HEALTHCHECKS_API_KEY")
+    os.environ["HEALTHCHECKS_API_KEY"] = "test-key"
+    try:
+        seen = [] if calls is None else calls
+        with _patched(hc, create_or_update_check=lambda s, k: seen.append(s) or {"ping_url": "https://hc-ping.com/secret-" + s["collector"]},
+                      set_actions_secret=lambda *a, **kw: None, list_checks=lambda k: live,
+                      pause_check=lambda name, k: paused.append(name) or "paused"):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                rc = script.main(argv)
+    finally:
+        if old is None:
+            os.environ.pop("HEALTHCHECKS_API_KEY", None)
+        else:
+            os.environ["HEALTHCHECKS_API_KEY"] = old
+    return rc, out.getvalue(), paused
+
+
+def test_setup_apply_never_prints_a_ping_url():
+    """A ping URL is a secret: anyone holding it can keep a dead collector looking alive."""
+    from opscore import healthchecks as hc
+    rc, out, _ = _run_setup(["--apply"], _live_checks(hc))
+    assert rc == 0 and "hc-ping.com" not in out
+
+
+def test_setup_retires_the_old_check_only_after_the_new_ones_verify():
+    """Pausing the old check while a replacement is missing would leave nothing watching."""
+    from opscore import healthchecks as hc
+    live = _live_checks(hc)
+    rc, out, paused = _run_setup(["--apply", "--retire", "theexhaust"], live[1:])
+    assert rc == 1 and paused == [] and "missing" in out
+    rc, out, paused = _run_setup(["--apply", "--retire", "theexhaust"], live)
+    assert rc == 0 and paused == ["theexhaust"]
+
+
+def test_setup_retires_only_when_the_replacement_can_alert():
+    """Review finding: a `new` check never goes down, and a check without channels tells nobody, yet
+    the only working alarm was paused in both cases."""
+    from opscore import healthchecks as hc
+    argv = ["--apply", "--retire", "theexhaust"]
+    live = _live_checks(hc)
+    rc, out, paused = _run_setup(argv, [{**c, "channels": ""} for c in live])
+    assert rc == 1 and paused == [] and "no notification channel" in out
+    for status in ("new", "down"):
+        rc, out, paused = _run_setup(argv, [{**c, "status": status} if c["name"].endswith("nhtsa-recalls")
+                                            else c for c in live])
+        assert rc == 1 and paused == [] and "run this same command again" in out, status
+    # another collector still waiting for its first ping is named, but does not block the cut-over
+    rc, out, paused = _run_setup(argv, [{**c, "status": "new"} if c["name"].endswith("cms-pbj") else c
+                                        for c in live])
+    assert rc == 0 and paused == ["theexhaust"] and "Not guarding yet" in out and "cms-pbj" in out
+
+
+def test_setup_fails_cleanly():
+    """Review findings: a misspelt old name ended in "Done"; an API refusal was a raw traceback."""
+    import urllib.error
+    from opscore import healthchecks as hc
+    live = _live_checks(hc)
+    try:
+        _run_setup(["--apply", "--retire", "theexhuast"], live)
+        raise AssertionError("accepted an unknown old check")
+    except SystemExit as e:
+        assert e.code == 2
+
+    class Refusing(list):
+        def append(self, item):
+            raise urllib.error.HTTPError("https://healthchecks.io/", 403, "Forbidden", {}, None)
+    rc, out, paused = _run_setup(["--apply", "--retire", "theexhaust"], live, calls=Refusing())
+    assert rc == 1 and paused == [] and "check limit" in out and "Done" not in out
+
+
+def test_actions_secrets_go_to_the_scripts_own_repo():
+    """Review finding: gh picks the repository from its working directory, so running the script from
+    another clone would have put the ping URLs in that repository."""
+    import subprocess
+    from opscore import healthchecks as hc
+    wf = os.path.join(_ROOT, ".github", "workflows")
+    seen = []
+    with _patched(subprocess, run=lambda cmd, **kw: seen.append(kw.get("cwd"))), \
+            _patched(hc, create_or_update_check=lambda s, k: {"ping_url": "https://hc-ping.com/x"}):
+        hc.apply(wf, "k")
+    assert len(seen) == 8 and set(seen) == {os.path.abspath(wf)}
+
+
+def test_held_states_are_not_green():
+    """A state switched off pending a decision is not being collected, so the fleet is not all green."""
+    from opscore import fleetgreen
+    day = date(2027, 1, 2)
+    runs = [{"day": day.isoformat(), "conclusion": "success"}]
+    assert fleetgreen.score(runs, set(), {"last_action": "unchanged", "held_states": []}, [day])["green"]
+    assert not fleetgreen.score(runs, set(), {"last_action": "unchanged", "held_states": ["CA"]}, [day])["green"]
+
+
+def test_setup_refuses_retire_without_secrets_before_any_network_call():
+    """--no-secrets leaves no collector pinging the new checks; retiring the old one then would
+    leave nothing watching."""
+    from opscore import healthchecks as hc
+    calls = []
+
+    def net(*a, **kw):
+        calls.append(a)
+        return []
+
+    import urllib.request
+    with _patched(urllib.request, urlopen=net):
+        try:
+            _run_setup(["--apply", "--no-secrets", "--retire", "theexhaust"], [], calls=calls)
+            raise AssertionError("accepted --retire with --no-secrets")
+        except SystemExit as e:
+            assert e.code == 2
+    assert calls == []
 
 
 def _run_plain():

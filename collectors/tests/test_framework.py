@@ -276,6 +276,38 @@ def test_select_storage_switches_on_env(tmp_path):
 
 
 # -- plain-asserts fallback (no pytest) --------------------------------------
+def test_ats_paused_board_withholds_the_success_ping(tmp_path):
+    """Same hole as warn had: a paused board is not being collected, so an otherwise green fleet run
+    must not ping the dead-man success URL. A failure elsewhere still pings /fail."""
+    from collectors import ats_boards
+    seed = tmp_path / "boards.json"
+    seed.write_text(json.dumps({"boards": [{"ats": "greenhouse", "token": "dead"},
+                                           {"ats": "greenhouse", "token": "live"}]}), encoding="utf-8")
+    hp = tmp_path / "ats.json"
+    hp.write_text(json.dumps({"collectors": {"ats-boards": {"boards": {
+        "greenhouse/dead": {"paused": True, "fail_streak": 3}}}}}), encoding="utf-8")
+
+    def ok(a, token, max_bytes=None):
+        return 200, {}, b'{"jobs": [], "meta": {"total": 0}}', f"https://example.test/{token}"
+
+    def broken(a, token, max_bytes=None):
+        raise OSError("down")
+
+    pings = []
+    orig = ats_boards.http_get
+    ats_boards.http_get = lambda url, **kw: pings.append(url) or (200, {}, b"")
+    try:
+        res = ats_boards.run_fleet(str(seed), MemBackend(), health_path=str(hp),
+                                   heartbeat_url="http://hb/ats", fetch_fn=ok, pause_s=0)
+        assert res["paused"] == ["greenhouse/dead"] and res["quarantined"] == 0
+        assert res["heartbeat"] == "withheld(paused)" and pings == []
+        res = ats_boards.run_fleet(str(seed), MemBackend(), health_path=str(hp),
+                                   heartbeat_url="http://hb/ats", fetch_fn=broken, pause_s=0)
+        assert res["quarantined"] == 1 and pings == ["http://hb/ats/fail"]
+    finally:
+        ats_boards.http_get = orig
+
+
 def _run_plain():
     import tempfile, pathlib
     passed = 0

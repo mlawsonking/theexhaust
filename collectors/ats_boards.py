@@ -25,9 +25,13 @@ def load_seed(path):
     return json.load(open(path, encoding="utf-8")).get("boards", [])
 
 
-def _heartbeat(url, ok=True):
+def _heartbeat(url, ok=True, withhold=False):
     """Ping the logical 'ats-boards' healthcheck (SPEC-02 §1 job contract). Inert if unset;
-    a fleet run with any quarantine pings the /fail endpoint. Never raises into the caller."""
+    a fleet run with any quarantine pings the /fail endpoint. Never raises into the caller.
+    `withhold`: a board is paused, so success would report a corpus nobody is collecting as alive
+    (same rule as warn and cms-pbj)."""
+    if ok and withhold:
+        return "withheld(paused)"
     if not url:
         return "unset"
     target = url if ok else url.rstrip("/") + "/fail"
@@ -158,7 +162,7 @@ def run_fleet(seed_path, storage, health_path=None, heartbeat_url=None, repo_roo
         json.dump(health, open(health_path, "w", encoding="utf-8"), indent=2)
     # An empty fleet is a silent stop, not a success — never ping the dead-man green (F15).
     empty = not boards
-    hb = _heartbeat(heartbeat_url, ok=(quarantined == 0 and not empty))
+    hb = _heartbeat(heartbeat_url, ok=(quarantined == 0 and not empty), withhold=bool(paused))
     return {"boards": len(boards), "stored": stored,
             "unchanged": sum(1 for r in results if r["action"] == "unchanged"),
             "quarantined": quarantined, "paused": paused, "empty": empty,
