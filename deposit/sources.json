@@ -1,0 +1,24 @@
+{
+  "_doc": "Which archived files go in the deposit, and why. Evidence for each reason is in TERMS.md. The builder refuses a collection that is not listed here. Anything not marked include stays out.",
+  "collections": {
+    "cms-deficiencies": {"include": true, "reason": "US government work; CMS calls its site public domain"},
+    "cms-pbj": {"include": true, "reason": "US government work; CMS calls its site public domain"},
+    "cpsc-recalls": {"include": true, "reason": "US government work; the agency's recall data is labelled public domain in the federal catalogue"},
+    "fdic-failures": {"include": true, "reason": "US government work; FDIC says such information may be freely copied"},
+    "warn/NJ": {"include": true, "reason": "State says anyone may copy or distribute its information"},
+    "nhtsa-recalls": {"include": false, "reason": "The agency's terms page refused our request and the federal catalogue states no licence"},
+    "nhtsa-complaints": {"include": false, "reason": "Holds vehicle numbers, home towns and free text written by drivers"},
+    "warn/CA": {"include": false, "reason": "The state's conditions of use allow copying but not automated collection without permission, which is how our copies were collected. The layoff-notice study uses 37 of them and says so"},
+    "warn/WA": {"include": false, "reason": "State requires permission"},
+    "warn/WI": {"include": false, "reason": "State allows non-commercial use only; anything more needs permission"},
+    "warn/MD": {"include": false, "reason": "No clear permission found"},
+    "warn/PA": {"include": false, "reason": "All rights reserved notice"},
+    "warn/NY": {"include": false, "reason": "No clear permission found"},
+    "warn/TX": {"include": false, "reason": "No licence stated on the dataset"},
+    "warn/FL": {"include": false, "reason": "No clear permission found"},
+    "warn/IL": {"include": false, "reason": "No clear permission found"},
+    "ats-boards/greenhouse/stripe": {"include": false, "reason": "Company text; no permission found"},
+    "ats-boards/ashby/Ramp": {"include": false, "reason": "Company text; no permission found"},
+    "ats-boards/lever/leverdemo": {"include": false, "reason": "Demo data; no permission found"}
+  }
+}

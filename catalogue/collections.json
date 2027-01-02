@@ -1,5 +1,5 @@
 {
-  "_doc": "Hand-written facts about each collection: what it is, where it came from, what is missing. Counts, dates and sizes are NOT written here; the site works them out from index.csv. copy_terms: 'allowed' = the source's terms let others copy it; 'not-cleared' = they do not, we could not tell, or a question about them is open.",
+  "_doc": "Hand-written facts about each collection: what it is, where it came from, what is missing. Counts, dates and sizes are NOT written here; the site works them out from index.csv. copy_terms: 'allowed' = the source's terms let others copy it; 'not-cleared' = they do not, we could not tell, or a question about them is open. Reasons: deposit/TERMS.md.",
   "public_base": "https://archive.theexhaust.org/",
   "collections": [
     {"id": "nhtsa-complaints", "group": "US government files", "title": "Vehicle safety complaints (NHTSA)", "health": "nhtsa-complaints",
