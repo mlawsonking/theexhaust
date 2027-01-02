@@ -49,7 +49,8 @@ the state's [conditions of use](https://edd.ca.gov/en/about_edd/conditions_of_us
 people copy most information, but do not allow automated tools to collect it without permission. We had
 only checked the site's robots.txt file, which did not rule it out. We did not have permission. We read
 the conditions on 2027-01-01 and have switched automated collection of this file off. The 37 copies are
-used in this study. This was settled before any counting.
+used in this study. That was settled before any count under these rules, but after the replay described
+in section 2 had seen California cases.
 
 **Left out.** Florida and Washington: we stored only the first page of their lists. New York: its
 page is a retired table. Texas and Illinois: 2 and 3 stored copies. No claim will be made about them.
